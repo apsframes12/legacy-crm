@@ -165,7 +165,7 @@ dialog .x{background:none;border:0;color:var(--mute);font-size:24px;cursor:point
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--dim)}.stack td:empty{display:none}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 /* app additions */
-.login{min-height:100%;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
+.login{min-height:100vh;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
 .login .brand{background:var(--side);border-right:1px solid var(--line);padding:clamp(24px,5vw,64px);display:flex;flex-direction:column;justify-content:space-between;gap:40px}
 .login .brand h1{font-size:clamp(40px,6vw,68px);max-width:12ch}
 .login .brand p{color:var(--mute);max-width:44ch;margin:14px 0 0}
