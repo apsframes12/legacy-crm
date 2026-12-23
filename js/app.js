@@ -27,20 +27,20 @@ const fail = (e, what) => { console.error(e); toast((what || 'That didn\'t save'
 
 const STAGES = [
   { k: 'considering', t: 'Considering', c: 'var(--grey)' },
-  { k: 'entered', t: 'Entered', c: 'var(--blue)' },
-  { k: 'visiting', t: 'Visiting', c: 'var(--gold)' },
-  { k: 'committed', t: 'Committed', c: 'var(--green)' }
+  { k: 'entered', t: 'Entered', c: 'var(--ink)' },
+  { k: 'visiting', t: 'Visiting', c: 'var(--amber)' },
+  { k: 'committed', t: 'Committed', c: 'var(--lime)' }
 ];
 const stageOf = k => STAGES.find(s => s.k === k) || { k, t: cap(k), c: 'var(--dim)' };
 const RSTAGE = { interest: 'Interest', contact: 'Contact', offer: 'Offer', unofficial_visit: 'Unofficial visit', official_visit: 'Official visit', committed: 'Committed', signed: 'Signed', decommitted: 'Decommitted', declined: 'Declined' };
-const RCOL = { interest: 'var(--grey)', contact: 'var(--grey)', offer: 'var(--blue)', unofficial_visit: 'var(--gold)', official_visit: 'var(--gold)', committed: 'var(--green)', signed: 'var(--green)', decommitted: 'var(--red)', declined: 'var(--dim)' };
+const RCOL = { interest: 'var(--grey)', contact: 'var(--grey)', offer: 'var(--ink)', unofficial_visit: 'var(--amber)', official_visit: 'var(--amber)', committed: 'var(--lime)', signed: 'var(--lime)', decommitted: 'var(--red)', declined: 'var(--dim)' };
 const isVisit = s => s === 'official_visit' || s === 'unofficial_visit';
 const DKIND = { nil: 'NIL', endorsement: 'Endorsement', appearance: 'Appearance', social: 'Social', merch: 'Merch', camp: 'Camp', other: 'Other' };
 const KMAP = { portal_window: 'portal', visit: 'visit', meeting: 'meeting', signing_day: 'portal', deadline: 'portal' };
-const KCOL = { portal: 'var(--red)', visit: 'var(--gold)', deal: 'var(--green)', meeting: 'var(--blue)', other: 'var(--grey)' };
-const SEVC = { urgent: 'var(--red)', warning: 'var(--gold)', info: 'var(--blue)' };
+const KCOL = { portal: 'var(--lime)', visit: 'var(--amber)', deal: 'var(--ink)', meeting: 'var(--blue)', other: 'var(--grey)' };
+const SEVC = { urgent: 'var(--red)', warning: 'var(--amber)', info: 'var(--blue)' };
 const SRC = { manual: 'Manual', quick_update: 'Quick update', assistant: 'Assistant', system: 'System' };
-const dealCol = s => s === 'active' || s === 'signed' ? 'var(--green)' : s === 'completed' || s === 'lost' ? 'var(--dim)' : 'var(--gold)';
+const dealCol = s => s === 'active' || s === 'signed' ? 'var(--lime)' : s === 'completed' || s === 'lost' ? 'var(--grey)' : 'var(--amber)';
 
 /* ---------------- state ---------------- */
 let session = null, me = null;
@@ -95,7 +95,7 @@ async function load() {
     };
   });
   TASKS = tasks.map(t => ({ id: t.id, t: t.title, a: t.athlete_id, who: t.assigned_to, due: offset(t.due_date), pri: t.priority, done: t.stage === 'done' }));
-  UPDATES = updates.map(u => ({ a: u.athlete_id, who: u.author_id, src: SRC[u.source] || u.source, text: u.body, h: Math.max(0, Math.floor((now - new Date(u.created_at)) / 36e5)) }));
+  UPDATES = updates.map(u => ({ a: u.athlete_id, who: u.author_id, src: SRC[u.source] || u.source, text: u.body, at: u.created_at, cat: u.category, h: Math.max(0, Math.floor((now - new Date(u.created_at)) / 36e5)) }));
   KEYDATES = keydates.map(k => ({ id: k.id, t: k.title, k: KMAP[k.kind] || 'other', kind: k.kind, d: offset(k.starts_on), end: offset(k.ends_on), a: k.athlete_id }));
   if (canMoney()) A.forEach(a => a.deals.filter(d => (d.s === 'active' || d.s === 'signed') && d.end != null).forEach(d =>
     KEYDATES.push({ t: d.b + ' deal ends · ' + fullName(a), k: 'deal', d: d.end, a: a.id })));
@@ -109,7 +109,7 @@ function alerts() {
   const out = [];
   const win = KEYDATES.filter(k => k.kind === 'portal_window' && k.d != null && k.d >= 0).sort((a, b) => a.d - b.d)[0];
   const deciding = A.filter(a => a.lvl === 'college' && a.portal?.stage === 'considering');
-  if (win && deciding.length) out.push({ c: 'var(--red)', p: 'The portal window opens in ' + win.d + ' days and ' + deciding.length + ' still ' + (deciding.length > 1 ? 'aren\'t' : 'isn\'t') + ' decided: ' + deciding.map(a => a.first).join(', ') + '.', s: 'Decide on entry before ' + fmt(win.d), go: '#portal' });
+  if (win && win.d > 0 && deciding.length) out.push({ c: 'var(--red)', p: 'The portal window opens in ' + win.d + ' days and ' + deciding.length + ' still ' + (deciding.length > 1 ? 'aren\'t' : 'isn\'t') + ' decided: ' + deciding.map(a => a.first).join(', ') + '.', s: 'Decide on entry before ' + fmt(win.d), go: '#portal' });
   TASKS.filter(t => !t.done && t.due != null && t.due < 0 && t.who === me.id).forEach(t =>
     out.push({ c: 'var(--red)', p: 'Overdue: ' + t.t, s: 'Was due ' + fmt(t.due), go: '#tasks' }));
   ALERTS.filter(x => x.kind !== 'task_overdue').forEach(x => {
@@ -121,88 +121,141 @@ function alerts() {
 }
 
 /* ---------------- small renderers ---------------- */
-const st = (c, t) => `<span class="st"><span class="dot" style="background:${c}"></span>${esc(t)}</span>`;
+const st = (c, t, ring) => `<span class="st"><span class="dot${ring ? ' ring' : ''}" style="background:${c}"></span>${esc(t)}</span>`;
+const stage = k => { const s = stageOf(k); return st(s.c, s.t, s.k === 'considering'); };
 const ini = p => p && PEOPLE[p] ? `<span class="ini" title="${esc(PEOPLE[p].full_name)}">${esc(PEOPLE[p].ini)}</span>` : '<span class="ini" title="Unassigned">–</span>';
-const contactTxt = a => a.contact == null ? 'Never' : (-a.contact === 0 ? 'Today' : -a.contact + ' days ago');
+const contactTxt = a => a.contact == null ? 'Never' : (-a.contact === 0 ? 'Today' : -a.contact + 'd ago');
 const quiet = a => a.contact == null || -a.contact >= a.every;
+const yrs = n => n + ' yr' + (n === 1 ? '' : 's');
 function taskRow(t, showA = true) {
   const a = byId(t.a), late = !t.done && t.due != null && t.due < 0;
-  return `<div class="task${t.done ? ' done' : ''}">
+  return `<div class="row${t.done ? ' done' : ''}">
     <input type="checkbox" data-task="${t.id}" ${t.done ? 'checked' : ''} aria-label="Mark done: ${esc(t.t)}">
-    <div><p>${esc(t.t)}</p><small>${esc(pname(t.who))}${showA && a ? ' · ' + esc(fullName(a)) : ''}${t.pri === 'high' || t.pri === 'urgent' ? ' · <span class="flag r">' + cap(t.pri) + '</span>' : ''}</small></div>
-    <span class="due${late ? ' late' : ''}">${t.done ? 'Done' : rel(t.due)}</span></div>`;
+    <div><p>${esc(t.t)}</p><small>${esc(pname(t.who).toLowerCase())}${showA && a ? ' · ' + esc(fullName(a).toLowerCase()) : ''}${t.pri === 'high' || t.pri === 'urgent' ? ' · <span style="color:var(--red)">' + t.pri + '</span>' : ''}</small></div>
+    <span class="due${late ? ' late' : ''}">${t.done ? 'done' : rel(t.due).toLowerCase()}</span></div>`;
 }
-const alertRow = x => `<div class="alert"><span class="dot" style="background:${x.c}"></span><div><p><a href="${x.go}" style="text-decoration:none">${esc(x.p)}</a></p><small>${esc(x.s)}</small></div>${x.id ? `<button class="x" type="button" data-dismiss="${x.id}" aria-label="Dismiss">×</button>` : ''}</div>`;
-function rail() {
-  const al = alerts();
-  const mine = TASKS.filter(t => t.who === me.id && !t.done).sort((a, b) => (a.due ?? 999) - (b.due ?? 999));
-  return `<div class="rail">
-    <section class="box"><header><h2>Needs attention</h2><span class="sample">${al.length}</span></header>${al.slice(0, 8).map(alertRow).join('') || '<div class="empty">Nothing needs you right now.</div>'}</section>
-    <section class="box"><header><h2>Your tasks</h2><a href="#tasks">All tasks</a></header>${mine.map(t => taskRow(t)).join('') || '<div class="empty">You\'re all caught up.</div>'}</section>
-  </div>`;
+const alertRow = x => `<div class="row"><span class="dot" style="background:${x.c}"></span><div><p><a href="${x.go}">${esc(x.p)}</a></p><small>${esc(x.s)}</small></div>${x.id ? `<button class="x" type="button" data-dismiss="${x.id}" aria-label="Dismiss">×</button>` : '<span></span>'}</div>`;
+const lockIcon = () => '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+const CATC = { portal: 'var(--lime)', recruiting: 'var(--amber)', deal: 'var(--ink)', contact: 'var(--blue)' };
+const stamp = at => { const d = new Date(at), t = today(); return d >= t ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : MON[d.getMonth()].toLowerCase() + ' ' + d.getDate(); };
+const logRow = (u, showA = true) => { const a = byId(u.a); return `<div class="logrow"><time>${stamp(u.at)}</time><span class="dot" style="background:${CATC[u.cat] || 'var(--grey)'}"></span><p>${showA && a ? `<a href="#a-${a.id}"><b>${esc(fullName(a))}</b></a> ` : ''}${esc(u.text)}<small>${esc((u.who ? pname(u.who) : 'legacy').toLowerCase())} · ${esc(u.src.toLowerCase())}</small></p></div>`; };
+const logBox = (list, title, showA = true) => `<section class="log"><header><span class="mono"><span class="pulse"></span>${title}</span><span class="mono">${list.length} events</span></header>${list.map(u => logRow(u, showA)).join('') || '<div class="logrow"><time></time><span></span><p>Nothing logged yet.</p></div>'}</section>`;
+const section = (title, right, body) => `<section class="sec"><div class="sech"><h2>${title}</h2><span class="mono">${right || ''}</span></div>${body}</section>`;
+const empty = msg => `<div class="empty">${msg}</div>`;
+const nextWindow = () => KEYDATES.filter(k => k.kind === 'portal_window' && (k.end ?? k.d) != null && (k.end ?? k.d) >= 0).sort((a, b) => a.d - b.d)[0];
+
+/* ---------------- next moves: what each athlete needs next ---------------- */
+function moves(a) {
+  const out = [], win = nextWindow(), F = a.first;
+  const p = a.portal;
+  if (a.lvl === 'college' && p?.stage === 'considering' && win && win.d >= 0 && win.d <= 45)
+    out.push({ c: 'var(--red)', p: 'Decide with ' + F + ' on entering the portal', s: 'window opens ' + fmt(win.d), due: Math.max(0, win.d - 3) });
+  if (p?.stage === 'committed' && !p.posted)
+    out.push({ c: 'var(--lime)', p: 'Post ' + F + '\'s commitment' + (p.committed ? ' to ' + p.committed : ''), s: 'announcement not posted', due: 0 });
+  a.schools.filter(x => isVisit(x.s) && x.d != null && x.d >= 0 && x.d <= 14).forEach(x => {
+    out.push({ c: 'var(--amber)', p: 'Send ' + x.n + ' updated film before ' + F + '\'s visit', s: 'visit ' + rel(x.d).toLowerCase(), due: Math.max(0, x.d - 2) });
+    out.push({ c: 'var(--amber)', p: 'Confirm travel for ' + F + '\'s ' + x.n + ' visit', s: 'visit ' + rel(x.d).toLowerCase(), due: Math.max(0, x.d - 1) });
+  });
+  if (quiet(a)) out.push({ c: 'var(--blue)', p: 'Check in with ' + F, s: a.contact == null ? 'never contacted' : 'last contact ' + (-a.contact) + ' days ago', due: 0 });
+  if (canMoney()) a.deals.forEach(d => {
+    if ((d.s === 'active' || d.s === 'signed') && d.end != null && d.end >= 0 && d.end <= 30) out.push({ c: 'var(--ink)', p: 'Pitch ' + d.b + ' a renewal for ' + F, s: 'deal ends ' + fmt(d.end), due: Math.max(0, d.end - 7) });
+    if (d.s === 'negotiating') out.push({ c: 'var(--ink)', p: 'Follow up with ' + d.b + ' on ' + F + '\'s deal', s: 'in negotiation', due: 2 });
+  });
+  if (a.lvl === 'college' && ['entered', 'visiting'].includes(p?.stage) && a.schools.length < 2)
+    out.push({ c: 'var(--grey)', p: 'Build ' + F + '\'s school list with ProgramFit', s: a.schools.length + ' schools in play', due: 2 });
+  if (a.lvl === 'hs' && a.schools.filter(x => x.s === 'offer').length >= 3 && !a.schools.some(x => isVisit(x.s)))
+    out.push({ c: 'var(--grey)', p: 'Plan visits with ' + F + '\'s family', s: a.schools.filter(x => x.s === 'offer').length + ' offers, no visits', due: 5 });
+  if (a.minor && !a.contacts.some(c => /mother|father|guardian|parent/i.test(c.r)))
+    out.push({ c: 'var(--grey)', p: 'Add a parent or guardian contact for ' + F, s: 'minor', due: 1 });
+  const open = TASKS.filter(t => !t.done && t.a === a.id).map(t => t.t.toLowerCase());
+  return out.filter(m => !open.includes(m.p.toLowerCase())).map(m => ({ ...m, a: a.id }));
 }
-const lockIcon = () => '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="1"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
-const feedItem = u => { const a = byId(u.a); return `<div class="it"><small>${a ? `<a href="#a-${a.id}" style="color:var(--ink);font-weight:600;text-decoration:none">${esc(fullName(a))}</a> · ` : ''}${esc(u.who ? pname(u.who) : 'Legacy')} · ${ago(u.h)} · <span class="src">${esc(u.src)}</span></small><p>${esc(u.text)}</p></div>`; };
-const empty = msg => `<div class="box empty">${msg}</div>`;
+const allMoves = () => A.flatMap(moves).sort((x, y) => x.due - y.due);
+const moveRow = (m, i) => `<div class="move"><span class="dot" style="background:${m.c}"></span><div><p>${esc(m.p)}</p><small>${esc(m.s)} · do by ${esc(rel(m.due).toLowerCase())}</small></div><button class="btn sm" type="button" data-move="${i}">Make task</button></div>`;
+let MOVES = [];
+const movesList = (list, n) => { const base = MOVES.length; MOVES = MOVES.concat(list.slice(0, n)); return list.slice(0, n).map((m, i) => moveRow(m, base + i)).join('') || empty('Nothing to suggest right now.'); };
 
 /* ---------------- views ---------------- */
-function vPortal() {
-  const win = KEYDATES.filter(k => k.kind === 'portal_window').sort((a, b) => a.d - b.d);
-  const next = win.find(k => (k.end ?? k.d) >= 0);
+function vDesk() {
+  const win = nextWindow(), al = alerts();
   const college = A.filter(a => a.lvl === 'college');
-  let strip = '<div class="strip"><span class="lab">No portal window dates yet. Add the official dates on Key dates.</span></div>';
-  if (next) {
-    const open = next.d <= 0;
-    const n = open ? next.end : next.d;
-    const pct = open ? Math.max(4, Math.min(100, (-next.d) / Math.max(1, next.end - next.d) * 100)) : Math.max(4, Math.min(100, 100 - next.d / 30 * 100));
-    strip = `<div class="strip"><strong>${n} day${n === 1 ? '' : 's'}</strong><span class="lab">${open ? 'left in ' + esc(next.t.toLowerCase()) + ' · closes ' + fmt(next.end) : 'until ' + esc(next.t.toLowerCase()) + ' opens ' + fmt(next.d) + (next.end != null ? ' · closes ' + fmt(next.end) : '')}</span><div class="meter" aria-hidden="true"><b style="width:${pct}%"></b></div></div>`;
+  const inPortal = college.filter(a => ['entered', 'visiting'].includes(a.portal?.stage)).length;
+  const deciding = college.filter(a => a.portal?.stage === 'considering').length;
+  const visits = KEYDATES.filter(k => k.k === 'visit' && k.d != null && k.d >= 0 && k.d <= 7).length;
+  const q = A.filter(quiet).length;
+  const myT = TASKS.filter(t => t.who === me.id && !t.done).sort((a, b) => (a.due ?? 999) - (b.due ?? 999));
+  const late = myT.filter(t => t.due != null && t.due < 0).length;
+  const live = A.flatMap(a => a.deals).filter(d => (d.s === 'active' || d.s === 'signed') && d.v != null).reduce((n, d) => n + d.v, 0);
+  const d = today();
+  let head = `Morning, <em>${esc(PEOPLE[me.id].name)}.</em>`;
+  if (win && win.d > 0) head = `The portal opens <em>in ${pl(win.d, 'day')}.</em>`;
+  else if (win && win.end != null) head = `The window closes <em>in ${pl(win.end, 'day')}.</em>`;
+  else if (late) head = `${pl(late, 'task')} ${late === 1 ? 'is' : 'are'} <em>overdue.</em>`;
+  const bits = [deciding ? pl(deciding, 'athlete') + ' still deciding' : '', visits ? pl(visits, 'visit') + ' this week' : '', q ? pl(q, 'athlete') + ' waiting on a check-in' : ''].filter(Boolean);
+  const subline = bits.length ? cap(bits.length > 1 ? bits.slice(0, -1).join(', ') + ' and ' + bits[bits.length - 1] : bits[0]) + '.' : 'Everything is on track.';
+  MOVES = [];
+  const mv = allMoves();
+  return `<section class="hero">
+    <div>
+      <p class="kicker"><span class="pulse"></span>${WK[d.getDay()].toLowerCase()} · ${MON[d.getMonth()].toLowerCase()} ${d.getDate()} · your desk</p>
+      <h1>${head}</h1>
+      <p class="sub">${esc(subline)}</p>
+      <div class="acts"><button class="btn go" type="button" data-act="quick">Quick update</button><a class="btn" href="#portal">Open the portal board</a></div>
+    </div>
+    <div class="stats">
+      <div class="stat hot"><b>${inPortal}</b><span>in the portal now</span></div>
+      <div class="stat"><b>${visits}</b><span>visits in the next 7 days</span></div>
+      <div class="stat${q ? ' bad' : ''}"><b>${q}</b><span>need a check-in</span></div>
+      ${canMoney() ? `<div class="stat"><b>${live >= 1000 ? '$' + (live / 1000).toFixed(live >= 10000 ? 0 : 1) + 'K' : money(live)}</b><span>live deal value</span></div>` : `<div class="stat${late ? ' bad' : ''}"><b>${late}</b><span>of your tasks overdue</span></div>`}
+    </div>
+  </section>
+  <div class="grid2">
+    <div class="stack">
+      ${section('Suggested moves', mv.length + ' open', movesList(mv, 7))}
+      ${section('Needs attention', al.length ? pl(al.length, 'alert') : '', al.slice(0, 8).map(alertRow).join('') || empty('Nothing needs you right now.'))}
+    </div>
+    <div class="stack">
+      ${logBox(UPDATES.slice(0, 9), 'live log')}
+      ${section('Your tasks', '<a href="#tasks">all tasks →</a>', myT.slice(0, 8).map(t => taskRow(t)).join('') || empty('You\'re all caught up.'))}
+    </div>
+  </div>`;
+}
+
+function vPortal() {
+  const win = nextWindow();
+  const college = A.filter(a => a.lvl === 'college');
+  let block = `<div class="window"><div class="lab">No portal window dates yet. <a href="#calendar" style="text-decoration:underline">Add the official dates</a> to start the countdown.</div></div>`;
+  if (win) {
+    const open = win.d <= 0, n = open ? win.end : win.d;
+    const pct = open ? Math.max(3, Math.min(100, (-win.d) / Math.max(1, win.end - win.d) * 100)) : Math.max(3, Math.min(100, 100 - win.d / 45 * 100));
+    block = `<div class="window"><b>${n}<small>${n === 1 ? 'day' : 'days'}</small></b><div><div class="lab">${open ? 'left in the window · closes ' + fmt(win.end) : 'until the window opens ' + fmt(win.d) + (win.end != null ? ' · closes ' + fmt(win.end) : '')}</div><div class="bar"><i style="width:${pct}%"></i></div></div></div>`;
   }
   const cols = STAGES.map(s => {
     const list = college.filter(a => (a.portal?.stage || 'considering') === s.k);
     return `<section class="col" data-drop="${s.k}" aria-label="${s.t}">
-      <div class="colh"><span><span class="dot" style="background:${s.c}"></span>${s.t}</span><em>${list.length}</em></div>
+      <div class="colh"><span><span class="dot${s.k === 'considering' ? ' ring' : ''}" style="background:${s.c}"></span>${s.t}</span><em>${list.length}</em></div>
       ${list.map(a => {
         const p = a.portal || {}, visit = a.schools.filter(x => isVisit(x.s) && x.d != null && x.d >= 0).sort((x, y) => x.d - y.d)[0];
-        let flag = '';
-        if (s.k === 'considering') flag = '<span class="flag r">Decide before window</span>';
-        else if (s.k === 'committed') flag = p.posted ? '<span class="flag" style="color:var(--green)">Posted</span>' : '<span class="flag">Post announcement</span>';
-        else if (visit) flag = `<span class="flag">${esc(visit.n)} visit ${rel(visit.d)}</span>`;
-        else if (p.entered != null) flag = `<span>In portal ${-p.entered} days</span>`;
-        else flag = '<span></span>';
-        const sub = s.k === 'committed' && p.committed ? a.school + ' to ' + p.committed : a.school;
+        let flag = '<span></span>';
+        if (s.k === 'considering') flag = '<span class="flag r">Decide before the window</span>';
+        else if (s.k === 'committed') flag = p.posted ? '<span class="flag g">Announced</span>' : '<span class="flag a">Post announcement</span>';
+        else if (visit) flag = `<span class="flag a">${esc(visit.n)} visit ${esc(rel(visit.d).toLowerCase())}</span>`;
+        else if (p.entered != null) flag = `<span class="flag">${-p.entered} days in</span>`;
+        const sub = s.k === 'committed' && p.committed ? a.school + ' → ' + p.committed : a.school;
         return `<a class="card" href="#a-${a.id}" draggable="true" data-drag="${a.id}">
           <div class="nm">${esc(fullName(a))}</div>
-          <div class="meta">${esc([a.pos, sub, a.elig != null ? a.elig + ' yr' + (a.elig === 1 ? '' : 's') + ' left' : ''].filter(Boolean).join(' · '))}</div>
-          ${a.schools.length && s.k !== 'committed' ? `<div class="schools">${a.schools.slice(0, 3).map(x => `<span>${esc(x.n)}</span>`).join('')}</div>` : ''}
-          <div class="row">${flag}${ini(a.agent)}</div></a>`;
-      }).join('') || '<div class="empty">No one here</div>'}
+          <div class="meta">${esc([a.pos.toLowerCase(), sub.toLowerCase(), a.elig != null ? yrs(a.elig) + ' left' : ''].filter(Boolean).join(' · '))}</div>
+          ${a.schools.length && s.k !== 'committed' ? `<div class="schools">${a.schools.slice(0, 3).map(x => `<span class="tag${isVisit(x.s) ? ' amber' : x.s === 'offer' ? '' : ''}">${esc(x.n)}</span>`).join('')}</div>` : ''}
+          <div class="foot">${flag}${ini(a.agent)}</div></a>`;
+      }).join('') || '<div class="empty">Drop a player here</div>'}
     </section>`;
   }).join('');
-  return `<div class="head"><div><h1>Transfer portal</h1><p class="sub">${pl(college.length, 'college athlete')} · ${college.filter(a => ['entered', 'visiting'].includes(a.portal?.stage)).length} active in the portal</p></div><button class="btn" type="button" data-act="add-athlete">Add athlete</button></div>
-  ${strip}
-  <div class="layout"><div class="board">${cols}</div>${rail()}</div>`;
-}
-
-function vToday() {
-  const al = alerts();
-  const myT = TASKS.filter(t => t.who === me.id && !t.done).sort((a, b) => (a.due ?? 999) - (b.due ?? 999));
-  const lateT = myT.filter(t => t.due != null && t.due < 0).length;
-  const visits = KEYDATES.filter(k => k.k === 'visit' && k.d != null && k.d >= 0 && k.d <= 7).length;
-  const q = A.filter(quiet).length;
-  const h = new Date().getHours();
-  return `<div class="head"><div><h1>${h < 12 ? 'Morning' : h < 18 ? 'Afternoon' : 'Evening'}, ${esc(PEOPLE[me.id].name)}</h1><p class="sub">${al.length ? pl(al.length, 'thing') + ' need' + (al.length === 1 ? 's' : '') + ' attention' : 'Nothing needs attention'} and ${pl(myT.length, 'task')} ${myT.length === 1 ? 'is' : 'are'} on your list.</p></div></div>
-  <div class="kpis">
-    <div class="kpi"><span>Your open tasks</span><b>${myT.length}</b></div>
-    <div class="kpi"><span>Overdue</span><b style="color:${lateT ? 'var(--red)' : 'var(--ink)'}">${lateT}</b></div>
-    <div class="kpi"><span>Visits this week</span><b>${visits}</b></div>
-    <div class="kpi"><span>Need a check-in</span><b>${q}</b></div>
-  </div>
-  <div class="cols2">
-    <div class="stack2">
-      <section class="box"><header><h2>Needs attention</h2></header>${al.map(alertRow).join('') || '<div class="empty">Nothing needs you right now.</div>'}</section>
-      <section class="box feed"><header><h2>Latest updates</h2></header>${UPDATES.slice(0, 10).map(feedItem).join('') || '<div class="empty">No updates yet.</div>'}</section>
-    </div>
-    <section class="box"><header><h2>Your tasks</h2><a href="#tasks">All tasks</a></header>${myT.map(t => taskRow(t)).join('') || '<div class="empty">You\'re all caught up.</div>'}</section>
+  MOVES = [];
+  const mv = college.flatMap(moves).sort((x, y) => x.due - y.due);
+  return `<div class="head"><div><p class="kicker">transfer portal · ${college.length} college athletes</p><h1>Portal <em>board.</em></h1></div><button class="btn" type="button" data-act="add-athlete">Add athlete</button></div>
+  ${block}
+  <div class="layout"><div class="board">${cols}</div>
+    <div class="stack">${section('Portal moves', mv.length + ' open', movesList(mv, 6))}${section('Needs attention', '', alerts().filter(x => /portal|commit|visit/i.test(x.p)).slice(0, 5).map(alertRow).join('') || empty('Nothing urgent.'))}</div>
   </div>`;
 }
 
@@ -210,27 +263,27 @@ function vAthletes() {
   const list = A.filter(a => hlevel === 'all' || a.lvl === hlevel);
   const chips = [['all', 'Everyone'], ['college', 'College'], ['hs', 'High school'], ['pro', 'Pro']].map(([k, t]) =>
     `<button class="chip${hlevel === k ? ' on' : ''}" data-lvl="${k}" type="button">${t}</button>`).join('');
-  return `<div class="head"><div><h1>Athletes</h1><p class="sub">${pl(A.length, 'athlete')} · ${A.filter(a => a.lvl === 'college').length} college, ${A.filter(a => a.lvl === 'hs').length} high school</p></div><button class="btn" type="button" data-act="add-athlete">Add athlete</button></div>
-  <div class="filters">${chips}</div>
-  ${list.length ? `<div class="box"><table class="stack"><thead><tr><th>Athlete</th><th>Level</th><th>School</th><th>Status</th><th>Last contact</th><th>Agent</th></tr></thead><tbody>
+  return `<div class="head"><div><p class="kicker">${pl(A.length, 'athlete')} · ${A.filter(a => a.lvl === 'college').length} college · ${A.filter(a => a.lvl === 'hs').length} high school</p><h1>The <em>roster.</em></h1></div><button class="btn" type="button" data-act="add-athlete">Add athlete</button></div>
+  <div class="chips">${chips}</div>
+  ${list.length ? `<div class="scroll"><table class="stacked"><thead><tr><th>athlete</th><th>level</th><th>school</th><th>status</th><th>last contact</th><th>agent</th></tr></thead><tbody>
   ${list.map(a => {
-    const s = a.lvl === 'college' && a.portal ? stageOf(a.portal.stage) : null;
     const top = a.schools.find(x => x.s === 'committed' || x.s === 'signed');
     const offers = a.schools.filter(x => ['offer', 'official_visit', 'unofficial_visit'].includes(x.s)).length;
-    const status = s ? st(s.c, 'Portal: ' + s.t) : top ? st('var(--green)', 'Committed · ' + top.n) : a.lvl === 'hs' ? st('var(--blue)', offers + ' offer' + (offers === 1 ? '' : 's')) : '';
-    return `<tr class="link" data-go="#a-${a.id}"><td><div class="nm">${esc(fullName(a))}</div><span class="sample">${esc(a.pos)}${a.num ? ' · #' + esc(a.num) : ''}</span></td>
-      <td>${a.lvl === 'hs' ? 'HS' + (a.cls ? ' · ' + a.cls : '') : a.lvl === 'pro' ? 'Pro' : 'College' + (a.elig != null ? ' · ' + a.elig + ' yr' + (a.elig === 1 ? '' : 's') : '')}</td><td>${esc(a.school)}</td><td>${status}</td>
+    const status = a.lvl === 'college' ? stage(a.portal?.stage || 'considering') : top ? st('var(--lime)', 'Committed · ' + top.n) : a.lvl === 'hs' ? st('var(--ink)', pl(offers, 'offer')) : '';
+    return `<tr class="go" data-go="#a-${a.id}"><td><div class="nm">${esc(fullName(a))}</div><span class="mono">${esc(a.pos.toLowerCase())}${a.num ? ' · #' + esc(a.num) : ''}</span></td>
+      <td>${a.lvl === 'hs' ? 'HS' + (a.cls ? ' · ' + a.cls : '') : a.lvl === 'pro' ? 'Pro' : 'College' + (a.elig != null ? ' · ' + yrs(a.elig) : '')}</td><td>${esc(a.school)}</td><td>${status}</td>
       <td style="color:${quiet(a) ? 'var(--red)' : 'inherit'}">${contactTxt(a)}</td><td>${esc(pname(a.agent))}</td></tr>`;
   }).join('')}</tbody></table></div>` : empty('No athletes yet. Add your first one.')}`;
 }
 
+const schoolTable = a => a.schools.length ? `<div class="scroll"><table><thead><tr><th>school</th><th>stage</th><th>date</th><th>contact</th><th>fit</th></tr></thead><tbody>${a.schools.map(x => `<tr><td>${esc(x.n)}</td><td>${st(RCOL[x.s] || 'var(--grey)', RSTAGE[x.s] || x.s)}</td><td class="mono">${x.d == null ? '' : fmt(x.d).toLowerCase()}</td><td style="color:var(--mute)">${esc(x.coach)}</td><td class="mono">${x.fit ?? ''}</td></tr>`).join('')}</tbody></table></div>` : empty('No schools yet. Run ProgramFit to build a list.');
+
 function vRecruiting() {
   const hs = A.filter(a => a.lvl === 'hs');
-  return `<div class="head"><div><h1>High school recruiting</h1><p class="sub">${pl(hs.length, 'prospect')} · ${pl(hs.reduce((n, a) => n + a.schools.filter(x => ['offer', 'official_visit', 'unofficial_visit', 'committed', 'signed'].includes(x.s)).length, 0), 'offer')} between them</p></div><button class="btn" type="button" data-act="add-athlete">Add prospect</button></div>
-  <div class="stack2">${hs.map(a => `<section class="box"><header><a href="#a-${a.id}" style="text-decoration:none"><h2>${esc(fullName(a))}</h2></a><span class="sample">${esc([a.pos, a.cls ? 'Class of ' + a.cls : '', a.school].filter(Boolean).join(' · '))}</span></header>
-    ${schoolTable(a)}</section>`).join('') || empty('No high school prospects yet.')}</div>`;
+  const offers = hs.reduce((n, a) => n + a.schools.filter(x => ['offer', 'official_visit', 'unofficial_visit', 'committed', 'signed'].includes(x.s)).length, 0);
+  return `<div class="head"><div><p class="kicker">${pl(hs.length, 'prospect')} · ${pl(offers, 'offer')} between them</p><h1>High school <em>recruiting.</em></h1></div><button class="btn" type="button" data-act="add-athlete">Add prospect</button></div>
+  <div class="stack">${hs.map(a => section(`<a href="#a-${a.id}">${esc(fullName(a))}</a>`, esc([a.pos.toLowerCase(), a.cls ? 'class of ' + a.cls : '', a.school.toLowerCase()].filter(Boolean).join(' · ')), schoolTable(a))).join('') || empty('No high school prospects yet.')}</div>`;
 }
-const schoolTable = a => a.schools.length ? `<div class="scroll"><table><thead><tr><th>School</th><th>Stage</th><th>Date</th><th>Contact</th><th>Fit</th></tr></thead><tbody>${a.schools.map(x => `<tr><td>${esc(x.n)}</td><td>${st(RCOL[x.s] || 'var(--grey)', RSTAGE[x.s] || x.s)}</td><td>${x.d == null ? '' : fmt(x.d)}</td><td style="color:var(--mute)">${esc(x.coach)}</td><td>${x.fit ?? ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No schools yet. Run ProgramFit to build a list.</div>';
 
 function vDeals() {
   const all = A.flatMap(a => a.deals.map(d => ({ ...d, a })));
@@ -239,18 +292,18 @@ function vDeals() {
   const ending = live.filter(d => d.end != null && d.end >= 0 && d.end <= 30);
   const sum = l => l.reduce((n, d) => n + (d.v || 0), 0);
   const m = canMoney();
-  return `<div class="head"><div><h1>Deals & business</h1><p class="sub">${pl(live.length, 'live deal')} · ${pipe.length} in negotiation · ${ending.length} ending in 30 days</p></div>${m ? '<button class="btn" type="button" data-act="add-deal">Add deal</button>' : ''}</div>
-  ${m ? `<div class="kpis">
-    <div class="kpi"><span>Live deal value</span><b>${money(sum(live))}</b></div>
-    <div class="kpi"><span>In negotiation</span><b>${money(sum(pipe))}</b></div>
-    <div class="kpi"><span>Ending in 30 days</span><b style="color:var(--gold)">${ending.length}</b></div>
-    <div class="kpi"><span>Athletes with a deal</span><b>${new Set(live.map(d => d.a.id)).size}</b></div></div>`
-    : `<div class="box lock" style="margin-bottom:20px">${lockIcon()}Deal amounts are hidden for your role. You can still see every brand, stage and end date.</div>`}
-  ${all.length ? `<div class="box"><table class="stack"><thead><tr><th>Brand</th><th>Athlete</th><th>Type</th><th>Stage</th><th>Ends</th><th>Value</th></tr></thead><tbody>
-  ${all.sort((x, y) => (x.end ?? 999) - (y.end ?? 999)).map(d => `<tr class="link" data-go="#a-${d.a.id}"><td><b>${esc(d.b)}</b></td><td>${esc(fullName(d.a))}</td><td>${esc(d.k)}</td>
+  return `<div class="head"><div><p class="kicker">${pl(live.length, 'live deal')} · ${pipe.length} in negotiation · ${ending.length} ending in 30 days</p><h1>Deals & <em>business.</em></h1></div>${m ? '<button class="btn" type="button" data-act="add-deal">Add deal</button>' : ''}</div>
+  ${m ? `<div class="stats" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:40px">
+    <div class="stat hot"><b>${money(sum(live))}</b><span>live deal value</span></div>
+    <div class="stat"><b>${money(sum(pipe))}</b><span>in negotiation</span></div>
+    <div class="stat"><b>${ending.length}</b><span>ending in 30 days</span></div>
+    <div class="stat"><b>${new Set(live.map(d => d.a.id)).size}</b><span>athletes with a deal</span></div></div>`
+    : `<div class="lock" style="margin-bottom:20px">${lockIcon()}Deal amounts are hidden for your role. You can still see every brand, stage and end date.</div>`}
+  ${all.length ? `<div class="scroll"><table class="stacked"><thead><tr><th>brand</th><th>athlete</th><th>type</th><th>stage</th><th>ends</th><th>value</th></tr></thead><tbody>
+  ${all.sort((x, y) => (x.end ?? 999) - (y.end ?? 999)).map(d => `<tr class="go" data-go="#a-${d.a.id}"><td><div class="nm">${esc(d.b)}</div></td><td>${esc(fullName(d.a))}</td><td>${esc(d.k)}</td>
     <td>${st(dealCol(d.s), cap(d.s))}</td>
-    <td style="color:${d.end != null && d.end >= 0 && d.end <= 30 && d.s !== 'completed' ? 'var(--gold)' : 'inherit'}">${d.end == null ? '' : fmt(d.end)}</td>
-    <td>${m && d.v != null ? `<span class="money">${money(d.v)}</span>` : '<span class="sample">' + (m ? '' : 'Hidden') + '</span>'}</td></tr>`).join('')}
+    <td class="mono" style="color:${d.end != null && d.end >= 0 && d.end <= 30 && d.s !== 'completed' ? 'var(--amber)' : 'inherit'}">${d.end == null ? '' : fmt(d.end).toLowerCase()}</td>
+    <td>${m && d.v != null ? `<span class="money">${money(d.v)}</span>` : m ? '' : '<span class="mono">hidden</span>'}</td></tr>`).join('')}
   </tbody></table></div>` : empty('No deals yet.')}`;
 }
 
@@ -262,110 +315,126 @@ function vTasks() {
   if (tfilter === 'mine') list = list.filter(t => t.who === me.id);
   else if (PEOPLE[tfilter]) list = list.filter(t => t.who === tfilter);
   const groups = [['Overdue', list.filter(t => !t.done && t.due != null && t.due < 0)], ['Today', list.filter(t => !t.done && t.due === 0)], ['This week', list.filter(t => !t.done && t.due > 0 && t.due <= 7)], ['Later', list.filter(t => !t.done && (t.due == null || t.due > 7))], ['Finished', list.filter(t => t.done)]].filter(g => g[1].length);
-  return `<div class="head"><div><h1>Tasks</h1><p class="sub">${TASKS.filter(t => !t.done).length} open across the team · ${TASKS.filter(t => !t.done && t.due != null && t.due < 0).length} overdue</p></div><button class="btn" type="button" data-act="add-task">New task</button></div>
-  <div class="filters">${chips}</div>
-  <div class="stack2">${groups.map(([g, l]) => `<section class="box"><header><h2 style="${g === 'Overdue' ? 'color:var(--red)' : ''}">${g}</h2><span class="sample">${l.length}</span></header>${l.sort((a, b) => (a.due ?? 999) - (b.due ?? 999)).map(t => taskRow(t)).join('')}</section>`).join('') || empty('No tasks here.')}</div>`;
+  const open = TASKS.filter(t => !t.done), late = open.filter(t => t.due != null && t.due < 0).length;
+  return `<div class="head"><div><p class="kicker">${open.length} open across the team · <span style="color:${late ? 'var(--red)' : 'inherit'}">${late} overdue</span></p><h1>Tasks.</h1></div><button class="btn" type="button" data-act="add-task">New task</button></div>
+  <div class="chips">${chips}</div>
+  <div class="stack">${groups.map(([g, l]) => section(g === 'Overdue' ? '<span style="color:var(--red)">Overdue</span>' : g, l.length, l.sort((a, b) => (a.due ?? 999) - (b.due ?? 999)).map(t => taskRow(t)).join(''))).join('') || empty('No tasks here.')}</div>`;
 }
 
 function vCalendar() {
   const ev = KEYDATES.filter(k => k.d != null && k.d >= 0).sort((a, b) => a.d - b.d);
   const days = [...new Set(ev.map(e => e.d))];
-  return `<div class="head"><div><h1>Key dates</h1><p class="sub">Portal windows, visits, deal end dates and meetings</p></div><button class="btn" type="button" data-act="add-date">Add date</button></div>
-  <p class="sample" style="margin:-10px 0 16px">Add the official NCAA portal windows and signing days here once they're confirmed.</p>
-  ${days.length ? `<section class="box cal">${days.map(d => `<div class="day"><div class="date"><b>${D(d).getDate()}</b><span>${WK[D(d).getDay()]} · ${MON[D(d).getMonth()]}</span></div><div>
-    ${ev.filter(e => e.d === d).map(e => `<div class="ev"><span class="dot" style="background:${KCOL[e.k]}"></span><span>${e.a ? `<a href="#a-${e.a}" style="text-decoration:none">${esc(e.t)}</a>` : esc(e.t)}</span></div>`).join('')}
+  return `<div class="head"><div><p class="kicker">portal windows · visits · deal end dates · meetings</p><h1>Key <em>dates.</em></h1></div><button class="btn" type="button" data-act="add-date">Add date</button></div>
+  <p class="mono" style="margin:-12px 0 18px">add the official ncaa portal windows and signing days once they're confirmed.</p>
+  ${days.length ? `<section class="cal">${days.map(d => `<div class="day"><div class="date"><b>${D(d).getDate()}</b><span>${WK[D(d).getDay()].toLowerCase()} · ${MON[D(d).getMonth()].toLowerCase()} · ${d === 0 ? 'today' : 'in ' + pl(d, 'day')}</span></div><div>
+    ${ev.filter(e => e.d === d).map(e => `<div class="ev"><span class="dot" style="background:${KCOL[e.k]}"></span><span>${e.a ? `<a href="#a-${e.a}">${esc(e.t)}</a>` : esc(e.t)}</span></div>`).join('')}
   </div></div>`).join('')}</section>` : empty('No upcoming dates.')}`;
 }
 
 function vTeam() {
-  const people = Object.values(PEOPLE);
-  const ad = isAdmin();
-  const sample = A.some(a => a.sample);
-  return `<div class="head"><div><h1>Team</h1><p class="sub">${pl(people.length, 'person', 'people')}. New people sign up on the login page and start as interns.</p></div>${ad && sample ? '<button class="btn" type="button" data-act="clear-sample">Clear sample data</button>' : ''}</div>
-  <div class="box"><table class="stack"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Sees deal amounts</th><th>Sees private details</th></tr></thead><tbody>
-  ${people.map(p => `<tr><td><b>${esc(p.full_name)}</b>${p.id === me.id ? ' <span class="sample">(you)</span>' : ''}</td><td style="color:var(--mute)">${esc(p.email)}</td>
+  const people = Object.values(PEOPLE), ad = isAdmin(), sample = A.some(a => a.sample);
+  return `<div class="head"><div><p class="kicker">${pl(people.length, 'person', 'people')} · new people sign up on the login page and start as interns</p><h1>The <em>team.</em></h1></div>${ad && sample ? '<button class="btn" type="button" data-act="clear-sample">Clear sample data</button>' : ''}</div>
+  <div class="scroll"><table class="stacked"><thead><tr><th>name</th><th>email</th><th>role</th><th>sees deal amounts</th><th>sees private details</th></tr></thead><tbody>
+  ${people.map(p => `<tr><td><div class="nm">${esc(p.full_name)}${p.id === me.id ? ' <span class="mono">you</span>' : ''}</div></td><td style="color:var(--mute)">${esc(p.email)}</td>
     <td>${ad ? `<select data-role="${p.id}" aria-label="Role for ${esc(p.full_name)}">${['admin', 'agent', 'intern'].map(r => `<option value="${r}"${p.role === r ? ' selected' : ''}>${cap(r)}</option>`).join('')}</select>` : cap(p.role)}</td>
-    <td>${ad ? `<input type="checkbox" data-flag="can_view_finances" data-pid="${p.id}" ${p.role === 'admin' || p.can_view_finances ? 'checked' : ''} ${p.role === 'admin' ? 'disabled' : ''} aria-label="Deal amounts">` : (p.role === 'admin' || p.can_view_finances ? 'Yes' : 'No')}</td>
-    <td>${ad ? `<input type="checkbox" data-flag="can_view_private" data-pid="${p.id}" ${p.role === 'admin' || p.can_view_private ? 'checked' : ''} ${p.role === 'admin' ? 'disabled' : ''} aria-label="Private details">` : (p.role === 'admin' || p.can_view_private ? 'Yes' : 'No')}</td></tr>`).join('')}
+    <td>${ad ? `<input type="checkbox" style="width:18px;height:18px;accent-color:var(--lime)" data-flag="can_view_finances" data-pid="${p.id}" ${p.role === 'admin' || p.can_view_finances ? 'checked' : ''} ${p.role === 'admin' ? 'disabled' : ''} aria-label="Deal amounts">` : (p.role === 'admin' || p.can_view_finances ? 'Yes' : 'No')}</td>
+    <td>${ad ? `<input type="checkbox" style="width:18px;height:18px;accent-color:var(--lime)" data-flag="can_view_private" data-pid="${p.id}" ${p.role === 'admin' || p.can_view_private ? 'checked' : ''} ${p.role === 'admin' ? 'disabled' : ''} aria-label="Private details">` : (p.role === 'admin' || p.can_view_private ? 'Yes' : 'No')}</td></tr>`).join('')}
   </tbody></table></div>
-  ${!ad ? '<p class="sample">Only an admin can change roles and access.</p>' : ''}`;
+  ${!ad ? '<p class="mono">only an admin can change roles and access.</p>' : ''}`;
+}
+
+function journey(a) {
+  const n = (cls, label, title, small, c) => `<div class="node ${cls}"><div class="mono"><span class="dot${c === 'ring' ? ' ring' : ''}" style="background:${c === 'ring' ? 'var(--grey)' : c}"></span>${label}</div><b>${esc(title)}</b>${small ? `<small>${esc(small)}</small>` : ''}</div>`;
+  const nodes = [];
+  if (a.lvl === 'college') {
+    const p = a.portal || { stage: 'considering' }, sk = p.stage;
+    nodes.push(n(sk === 'considering' ? 'now' : 'done', 'from', a.school || 'Current school', a.elig != null ? yrs(a.elig) + ' left' : '', 'var(--grey)'));
+    nodes.push(n(sk === 'considering' ? 'next' : sk === 'entered' ? 'now' : 'done', 'portal', sk === 'considering' ? 'Not entered' : 'Entered', p.entered != null ? fmt(p.entered).toLowerCase() : (sk === 'considering' ? 'deciding' : ''), sk === 'considering' ? 'ring' : 'var(--ink)'));
+    const vis = a.schools.filter(x => x.s !== 'committed' && x.s !== 'signed').sort((x, y) => (isVisit(y.s) - isVisit(x.s)) || ((x.d ?? 999) - (y.d ?? 999))).slice(0, 3);
+    const upcoming = vis.find(x => isVisit(x.s) && x.d != null && x.d >= 0);
+    vis.forEach(x => nodes.push(n(sk === 'visiting' && x === upcoming ? 'now' : (x.d != null && x.d >= 0) || !isVisit(x.s) ? 'next' : 'done', (RSTAGE[x.s] || x.s).toLowerCase(), x.n, x.d != null ? fmt(x.d).toLowerCase() : x.coach.toLowerCase(), RCOL[x.s] || 'var(--grey)')));
+    nodes.push(n(sk === 'committed' ? 'now' : 'next', 'commit', p.committed || 'Undecided', sk === 'committed' ? (p.posted ? 'announced' : 'announcement to post') : 'next school', sk === 'committed' ? 'var(--lime)' : 'ring'));
+  } else {
+    const off = a.schools.filter(x => x.s === 'offer').length, top = a.schools.find(x => x.s === 'committed' || x.s === 'signed');
+    nodes.push(n(off ? 'done' : 'now', 'prospect', a.school || 'High school', a.cls ? 'class of ' + a.cls : '', 'var(--grey)'));
+    nodes.push(n(top ? 'done' : off ? 'now' : 'next', 'offers', pl(off, 'offer'), a.schools.filter(x => x.s === 'offer').map(x => x.n).slice(0, 2).join(', ').toLowerCase(), 'var(--ink)'));
+    a.schools.filter(x => isVisit(x.s)).slice(0, 2).forEach(x => nodes.push(n(x.d != null && x.d >= 0 ? 'next' : 'done', 'visit', x.n, x.d != null ? fmt(x.d).toLowerCase() : '', 'var(--amber)')));
+    nodes.push(n(top ? 'now' : 'next', 'commit', top ? top.n : 'Undecided', top ? 'committed' : '', top ? 'var(--lime)' : 'ring'));
+  }
+  return `<div class="flow">${nodes.map((x, i) => (i ? `<span class="wire${/node next/.test(x) ? ' dash' : ''}"></span>` : '') + x).join('')}</div>`;
 }
 
 async function vAthlete(a) {
   const m = canMoney();
-  const s = a.lvl === 'college' ? stageOf(a.portal?.stage || 'considering') : null;
-  const steps = s ? STAGES.map((x, i) => `<div class="${i <= STAGES.indexOf(s) ? 'on' : ''}" style="--c:${s.c}">${x.t}</div>`).join('') : '';
   const tasks = TASKS.filter(t => t.a === a.id && !t.done);
   const ups = UPDATES.filter(u => u.a === a.id);
   let priv = null;
   if (canPrivate()) { const r = await sb.from('athlete_private').select('*').eq('athlete_id', a.id).maybeSingle(); priv = r.data || {}; }
   const pv = priv ? [['Date of birth', priv.date_of_birth], ['Phone', priv.phone], ['Email', priv.email], ['Address', priv.home_address], ['Guardian', priv.guardian_name], ['Guardian phone', priv.guardian_phone], ['GPA', priv.gpa]].filter(x => x[1]) : [];
-  return `<p style="margin:0 0 14px"><a href="${a.lvl === 'hs' ? '#recruiting' : '#portal'}" style="color:var(--mute);text-decoration:none">← ${a.lvl === 'hs' ? 'Recruiting' : 'Transfer portal'}</a></p>
-  <section class="hero">${a.num ? `<span class="num" aria-hidden="true">${esc(a.num)}</span>` : ''}
-    <div class="avatar">${esc(a.first[0] || '')}${esc(a.last[0] || '')}</div>
-    <div><h1>${esc(fullName(a))}</h1>
+  const s = a.lvl === 'college' ? stageOf(a.portal?.stage || 'considering') : null;
+  MOVES = [];
+  return `<a class="back" href="${a.lvl === 'hs' ? '#recruiting' : '#portal'}">← ${a.lvl === 'hs' ? 'recruiting' : 'portal board'}</a>
+  <section class="ahead">${a.num ? `<span class="num" aria-hidden="true">${esc(a.num)}</span>` : ''}
+    <div><p class="kicker">${esc([a.lvl === 'hs' ? 'high school' : a.lvl, a.pos.toLowerCase(), a.num ? '#' + a.num : ''].filter(Boolean).join(' · '))}${a.minor ? ' · <span style="color:var(--amber)">minor</span>' : ''}</p>
+      <h1>${esc(a.first)} <em>${esc(a.last)}</em></h1>
       <div class="facts">
-        <div>Position<b>${esc(a.pos) || '–'}</b></div>
-        <div>${a.lvl === 'hs' ? 'High school' : 'School'}<b>${esc(a.school) || '–'}</b></div>
-        <div>${a.lvl === 'hs' ? 'Class' : 'Eligibility'}<b>${a.lvl === 'hs' ? (a.cls || '–') : a.elig != null ? a.elig + ' yr' + (a.elig === 1 ? '' : 's') + ' left' : '–'}</b></div>
-        ${a.ht ? `<div>Size<b>${esc(a.ht)}${a.wt ? ', ' + a.wt : ''}</b></div>` : ''}
-        ${a.home ? `<div>Hometown<b>${esc(a.home)}</b></div>` : ''}
-        <div>Agent<b>${esc(pname(a.agent))}</b></div>
-        <div>Last contact<b style="color:${quiet(a) ? 'var(--red)' : 'inherit'}">${contactTxt(a)}</b></div>
-      </div></div></section>
-  <div class="filters"><button class="btn sm" type="button" data-act="log-contact">Log a check-in</button><button class="btn sm" type="button" data-act="add-task-a">Add task</button><button class="btn sm" type="button" data-act="edit-athlete">Edit</button></div>
-  <div class="cols2"><div class="stack2">
-    ${s ? `<section class="box"><header><h2>Transfer portal</h2>${st(s.c, s.t)}</header><div class="steps">${steps}</div>
-      <div class="moverow"><label for="move">Move to</label><select id="move">${STAGES.map(x => `<option value="${x.k}"${x.k === s.k ? ' selected' : ''}>${x.t}</option>`).join('')}</select>
-      ${a.portal?.entered != null ? `<span>Entered ${fmt(a.portal.entered)}</span>` : ''}${a.portal?.committed ? `<span>Committed to ${esc(a.portal.committed)}</span>` : ''}
-      ${s.k === 'committed' ? `<label class="st"><input type="checkbox" id="posted" ${a.portal?.posted ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--green)"> Announcement posted</label>` : ''}</div></section>` : ''}
-    <section class="box"><header><h2>${a.lvl === 'hs' ? 'Recruiting' : 'Schools in play'}</h2><button class="btn sm" type="button" data-act="add-school">Add school</button></header>${schoolTable(a)}</section>
-    <section class="box"><header><h2>Deals & business</h2>${m ? '<button class="btn sm" type="button" data-act="add-deal-a">Add deal</button>' : `<span class="sample">${a.deals.length}</span>`}</header>
-      ${a.deals.length ? `<div class="scroll"><table><thead><tr><th>Brand</th><th>Type</th><th>Stage</th><th>Ends</th><th>Value</th></tr></thead><tbody>${a.deals.map(d => `<tr><td><b>${esc(d.b)}</b></td><td>${esc(d.k)}</td><td>${st(dealCol(d.s), cap(d.s))}</td><td>${d.end == null ? '' : fmt(d.end)}</td><td>${m && d.v != null ? `<span class="money">${money(d.v)}</span>` : '<span class="sample">' + (m ? '' : 'Hidden') + '</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No deals yet.</div>'}
-      ${!m && a.deals.length ? `<div class="lock">${lockIcon()}Amounts are hidden for your role.</div>` : ''}</section>
-    <section class="box feed"><header><h2>Updates</h2><button class="btn sm" type="button" data-act="add-update">Add update</button></header>${ups.map(feedItem).join('') || '<div class="empty">No updates yet.</div>'}</section>
-  </div><div class="stack2">
-    <section class="box"><header><h2>Open tasks</h2><span class="sample">${tasks.length}</span></header>${tasks.map(t => taskRow(t, false)).join('') || '<div class="empty">Nothing open.</div>'}</section>
-    <section class="box"><header><h2>Contacts</h2><button class="btn sm" type="button" data-act="add-contact">Add</button></header>${a.contacts.map(c => `<div class="task" style="grid-template-columns:minmax(0,1fr) auto"><div><p>${esc(c.n)}</p><small>${esc(c.r)}</small></div><span class="due">${esc(c.p)}</span></div>`).join('') || '<div class="empty">No contacts yet.</div>'}</section>
-    <section class="box"><header><h2>Private details</h2>${priv ? '<button class="btn sm" type="button" data-act="edit-private">Edit</button>' : ''}</header>
-      ${priv ? (pv.map(([k, v]) => `<div class="task" style="grid-template-columns:minmax(0,1fr) auto"><small>${k}</small><span class="due">${esc(v)}</span></div>`).join('') || '<div class="empty">Nothing saved yet.</div>') : `<div class="lock">${lockIcon()}Hidden for your role.</div>`}
-      ${a.minor ? '<div class="lock" style="padding-top:0">Minor. Keep guardian details current and loop in a parent on decisions.</div>' : ''}</section>
-    ${a.sample ? '<p class="sample" style="margin:0">Sample athlete. An admin can clear sample data on the Team page.</p>' : ''}
-  </div></div>`;
+        <div>${a.lvl === 'hs' ? 'high school' : 'school'}<b>${esc(a.school) || '–'}</b></div>
+        <div>${a.lvl === 'hs' ? 'class' : 'eligibility'}<b>${a.lvl === 'hs' ? (a.cls || '–') : a.elig != null ? yrs(a.elig) + ' left' : '–'}</b></div>
+        ${a.ht ? `<div>size<b>${esc(a.ht)}${a.wt ? ', ' + a.wt : ''}</b></div>` : ''}
+        ${a.home ? `<div>hometown<b>${esc(a.home)}</b></div>` : ''}
+        <div>agent<b>${esc(pname(a.agent))}</b></div>
+        <div>last contact<b style="color:${quiet(a) ? 'var(--red)' : 'inherit'}">${contactTxt(a)}</b></div>
+        ${s ? `<div>portal<b>${stage(s.k)}</b></div>` : ''}
+      </div></div>
+    <div class="acts"><button class="btn go" type="button" data-act="add-update">Add update</button><button class="btn" type="button" data-act="log-contact">Log a check-in</button><button class="btn" type="button" data-act="add-task-a">Add task</button><button class="btn" type="button" data-act="edit-athlete">Edit</button></div>
+  </section>
+  ${section(a.lvl === 'hs' ? 'Recruiting <em>journey</em>' : 'Portal <em>journey</em>', s ? `<label for="move">move to </label><select id="move" style="min-height:32px;padding:2px 8px;font-size:13px">${STAGES.map(x => `<option value="${x.k}"${x.k === s.k ? ' selected' : ''}>${x.t}</option>`).join('')}</select>${s.k === 'committed' ? ` <label class="st" style="margin-left:10px;font-size:13px"><input type="checkbox" id="posted" ${a.portal?.posted ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--lime)"> announced</label>` : ''}` : '', journey(a))}
+  <div class="grid2" style="margin-top:36px">
+    <div class="stack">
+      ${section('Next <em>moves</em>', '', movesList(moves(a), 8))}
+      ${section(a.lvl === 'hs' ? 'Offers & visits' : 'Schools in play', '<button class="btn sm" type="button" data-act="add-school">Add school</button>', schoolTable(a))}
+      ${section('Deals & business', m ? '<button class="btn sm" type="button" data-act="add-deal-a">Add deal</button>' : a.deals.length,
+        (a.deals.length ? `<div class="scroll"><table><thead><tr><th>brand</th><th>type</th><th>stage</th><th>ends</th><th>value</th></tr></thead><tbody>${a.deals.map(d => `<tr><td><div class="nm">${esc(d.b)}</div></td><td>${esc(d.k)}</td><td>${st(dealCol(d.s), cap(d.s))}</td><td class="mono">${d.end == null ? '' : fmt(d.end).toLowerCase()}</td><td>${m && d.v != null ? `<span class="money">${money(d.v)}</span>` : m ? '' : '<span class="mono">hidden</span>'}</td></tr>`).join('')}</tbody></table></div>` : empty('No deals yet.')) + (!m && a.deals.length ? `<div class="lock">${lockIcon()}Amounts are hidden for your role.</div>` : ''))}
+    </div>
+    <div class="stack">
+      ${logBox(ups.slice(0, 12), 'activity · ' + a.first.toLowerCase(), false)}
+      ${section('Open tasks', tasks.length, tasks.map(t => taskRow(t, false)).join('') || empty('Nothing open.'))}
+      ${section('Contacts', '<button class="btn sm" type="button" data-act="add-contact">Add</button>', a.contacts.map(c => `<div class="kv"><span>${esc(c.n)} <span class="mono">· ${esc(c.r.toLowerCase())}</span></span><span>${esc(c.p)}</span></div>`).join('') || empty('No contacts yet.'))}
+      ${section('Private details', priv ? '<button class="btn sm" type="button" data-act="edit-private">Edit</button>' : '', priv ? (pv.map(([k, v]) => `<div class="kv"><span>${k}</span><span>${esc(v)}</span></div>`).join('') || empty('Nothing saved yet.')) : `<div class="lock">${lockIcon()}Hidden for your role.</div>`)}
+      ${a.sample ? '<p class="mono" style="margin:0">sample athlete · an admin can clear sample data on the team page</p>' : ''}
+    </div>
+  </div>`;
 }
 
 /* ---------------- shell + router ---------------- */
-const NAV = [['portal', 'Transfer portal'], ['today', 'Today'], ['athletes', 'Athletes'], ['recruiting', 'Recruiting'], ['deals', 'Deals'], ['tasks', 'Tasks'], ['calendar', 'Key dates'], ['team', 'Team']];
+const NAV = [['desk', 'Desk'], ['portal', 'Portal'], ['athletes', 'Roster'], ['recruiting', 'Recruiting'], ['deals', 'Deals'], ['tasks', 'Tasks'], ['calendar', 'Dates'], ['team', 'Team']];
+const MARK = '<svg width="26" height="26" viewBox="0 0 30 30" aria-hidden="true"><path d="M4 3h7v17h12l-3 7H4z" fill="#fff"/><path d="M15 3h11l-4 9h-7z" fill="#c8ff3d"/></svg>';
 function shell() {
-  root.innerHTML = `<div class="app">
-  <aside class="side">
-    <a class="logo" href="#portal" aria-label="Legacy Sports Advisors home">
-      <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path d="M4 3h7v17h12l-3 7H4z" fill="#f3f2ee"/><path d="M15 3h11l-4 9h-7z" fill="#ff4b2b"/></svg>
-      <div><b>Legacy</b><span>Sports Advisors</span></div>
-    </a>
+  root.innerHTML = `<header class="top">
+    <a class="logo" href="#desk" aria-label="Legacy Sports Advisors">${MARK}<b>Legacy</b><span>crm</span></a>
     <nav id="nav"></nav>
-    <div class="who"><div class="me"><span class="ini">${esc(PEOPLE[me.id].ini)}</span><div><b>${esc(me.full_name)}</b><span>${cap(me.role)}</span></div></div>
-      <button class="link" type="button" id="signout" style="margin-top:12px">Sign out</button></div>
-  </aside>
-  <main>
-    <div class="top">
+    <div class="right">
+      <span class="live" title="Alerts refresh every hour"><span class="pulse"></span>${/[?&]demo/.test(location.search) ? 'demo · fake data' : 'alerts live'}</span>
       <div class="search">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
-        <input id="q" type="search" placeholder="Find an athlete, school or brand" autocomplete="off" aria-label="Search">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+        <input id="q" type="search" placeholder="Search athletes, schools, brands" autocomplete="off" aria-label="Search">
         <div class="results" id="results"></div>
       </div>
-      <button class="btn go" id="openlog" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Quick update</span></button>
+      <button class="btn go" id="openlog" type="button"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Quick update</span></button>
+      <button class="avatar-btn" id="avatar" type="button" aria-label="Account">${esc(PEOPLE[me.id].ini)}</button>
     </div>
-    <div class="view" id="view"></div>
-  </main></div>`;
+    <div class="menu" id="menu"><div class="who"><b>${esc(me.full_name)}</b><span class="mono">${esc(me.role)} · ${esc(me.email || '')}</span></div><button type="button" id="signout">Sign out</button></div>
+  </header>
+  <main class="view" id="view"></main>`;
   $('signout').onclick = async () => { await sb.auth.signOut(); };
   $('openlog').onclick = () => openLog('');
+  $('avatar').onclick = e => { e.stopPropagation(); $('menu').classList.toggle('open'); };
   const q = $('q'), res = $('results');
   q.oninput = () => {
     const s = q.value.trim().toLowerCase();
     if (!s) { res.style.display = 'none'; return; }
     const hits = A.filter(a => (fullName(a) + ' ' + a.school + ' ' + a.pos + ' ' + a.schools.map(x => x.n).join(' ') + ' ' + a.deals.map(d => d.b).join(' ')).toLowerCase().includes(s)).slice(0, 6);
-    res.innerHTML = hits.map(a => `<a href="#a-${a.id}"><b>${esc(fullName(a))}</b><span>${esc(a.pos)} · ${esc(a.school)}</span></a>`).join('') || '<div class="empty">No matches</div>';
+    res.innerHTML = hits.map(a => `<a href="#a-${a.id}"><b>${esc(fullName(a))}</b><span>${esc(a.pos.toLowerCase())} · ${esc(a.school.toLowerCase())}</span></a>`).join('') || '<div class="empty" style="padding:12px 14px">No matches</div>';
     res.style.display = 'block';
   };
   res.onclick = () => { res.style.display = 'none'; q.value = ''; };
@@ -375,13 +444,13 @@ let renderSeq = 0;
 async function render() {
   if (!me) return;
   if (!$('view')) shell();
-  const h = (location.hash || '#portal').slice(1);
+  const h = (location.hash || '#desk').slice(1);
   const a = h.startsWith('a-') ? byId(h.slice(2)) : null;
-  const route = a ? (a.lvl === 'hs' ? 'recruiting' : a.lvl === 'pro' ? 'athletes' : 'portal') : (NAV.some(n => n[0] === h) ? h : 'portal');
-  const badge = { portal: A.filter(x => x.lvl === 'college' && x.portal?.stage !== 'committed').length, today: alerts().length, tasks: TASKS.filter(t => t.who === me.id && !t.done).length };
+  const route = a ? (a.lvl === 'hs' ? 'recruiting' : a.lvl === 'pro' ? 'athletes' : 'portal') : (NAV.some(n => n[0] === h) ? h : 'desk');
+  const badge = { portal: A.filter(x => x.lvl === 'college' && ['entered', 'visiting'].includes(x.portal?.stage)).length, tasks: TASKS.filter(t => t.who === me.id && !t.done).length };
   $('nav').innerHTML = NAV.map(([k, t]) => `<a href="#${k}" class="${k === route ? 'on' : ''}">${t}${badge[k] ? `<i>${badge[k]}</i>` : ''}</a>`).join('');
   const seq = ++renderSeq;
-  const html = a ? await vAthlete(a) : ({ portal: vPortal, today: vToday, athletes: vAthletes, recruiting: vRecruiting, deals: vDeals, tasks: vTasks, calendar: vCalendar, team: vTeam })[route]();
+  const html = a ? await vAthlete(a) : ({ desk: vDesk, portal: vPortal, athletes: vAthletes, recruiting: vRecruiting, deals: vDeals, tasks: vTasks, calendar: vCalendar, team: vTeam })[route]();
   if (seq === renderSeq) $('view').innerHTML = html;
 }
 const current = () => { const h = location.hash.slice(1); return h.startsWith('a-') ? byId(h.slice(2)) : null; };
@@ -431,6 +500,7 @@ const throwIf = r => { if (r.error) throw r.error; return r.data; };
 
 /* ---------------- actions ---------------- */
 const ACTIONS = {
+  'quick': () => openLog(''),
   'add-athlete': () => athleteForm(null),
   'edit-athlete': () => athleteForm(current()),
   'add-task': () => taskForm(null),
@@ -570,6 +640,7 @@ function bindView(view) {
     const lv = e.target.closest('[data-lvl]'); if (lv) { hlevel = lv.dataset.lvl; render(); return; }
     const tf = e.target.closest('[data-tf]'); if (tf) { tfilter = tf.dataset.tf; render(); return; }
     const act = e.target.closest('[data-act]'); if (act) { ACTIONS[act.dataset.act]?.(); return; }
+    const mv = e.target.closest('[data-move]'); if (mv) { const m = MOVES[+mv.dataset.move]; if (m) { mv.disabled = true; const a = byId(m.a); run(sb.from('tasks').insert({ title: m.p, athlete_id: m.a, assigned_to: a?.agent || me.id, created_by: me.id, due_date: iso(D(m.due)), source: 'system' }), 'Task added for ' + pname(a?.agent || me.id)); } return; }
     const dis = e.target.closest('[data-dismiss]'); if (dis) { run(sb.from('alerts').update({ dismissed_at: new Date().toISOString() }).eq('id', dis.dataset.dismiss), 'Dismissed'); return; }
     const row = e.target.closest('tr[data-go]'); if (row) location.hash = row.dataset.go;
   });
@@ -592,7 +663,7 @@ function bindView(view) {
     if (a && (a.portal?.stage || 'considering') !== col.dataset.drop) movePortal(a, col.dataset.drop);
   });
 }
-document.addEventListener('click', e => { const r = $('results'); if (r && !e.target.closest('.search')) r.style.display = 'none'; });
+document.addEventListener('click', e => { const r = $('results'); if (r && !e.target.closest('.search')) r.style.display = 'none'; const m = $('menu'); if (m && !e.target.closest('.menu')) m.classList.remove('open'); });
 window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
 
 /* ---------------- quick update: typed note -> update + task + date ---------------- */
@@ -672,9 +743,9 @@ function loginView(mode = 'in', msg = '') {
   me = null;
   root.innerHTML = `<div class="login">
     <section class="brand">
-      <a class="logo" href="#" aria-label="Legacy Sports Advisors"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path d="M4 3h7v17h12l-3 7H4z" fill="#f3f2ee"/><path d="M15 3h11l-4 9h-7z" fill="#ff4b2b"/></svg><div><b>Legacy</b><span>Sports Advisors</span></div></a>
-      <div><h1>Every athlete, every move, in one place.</h1><p>The team's portal board, recruiting, deals and tasks, with alerts for what needs attention today.</p></div>
-      <ul><li><span class="dot" style="background:var(--red)"></span>Portal windows and deadlines</li><li><span class="dot" style="background:var(--gold)"></span>Visits and offers</li><li><span class="dot" style="background:var(--green)"></span>Deals and renewals</li><li><span class="dot" style="background:var(--blue)"></span>Who needs a check-in</li></ul>
+      <a class="logo" href="#" aria-label="Legacy Sports Advisors">${MARK}<b>Legacy</b><span>crm</span></a>
+      <div><p class="kicker"><span class="pulse"></span>legacy sports advisors · team only</p><h1>Every athlete. <em>Every move.</em></h1><p>The portal board, recruiting, deals and tasks in one place, with the next move for every player waiting when you log in.</p></div>
+      <div class="points"><div><span class="dot" style="background:var(--lime)"></span>portal windows and commitments</div><div><span class="dot" style="background:var(--amber)"></span>visits, offers and film</div><div><span class="dot" style="background:var(--ink)"></span>deals and renewals</div><div><span class="dot" style="background:var(--blue)"></span>who needs a check-in</div></div>
     </section>
     <form id="auth" novalidate>
       <h2>${mode === 'up' ? 'Create your account' : mode === 'reset' ? 'Reset your password' : 'Sign in'}</h2>
@@ -683,7 +754,7 @@ function loginView(mode = 'in', msg = '') {
       ${mode !== 'reset' ? `<div class="field"><label for="a_pass">Password</label><input id="a_pass" type="password" autocomplete="${mode === 'up' ? 'new-password' : 'current-password'}"></div>` : ''}
       <p class="err" id="a_err">${esc(msg)}</p>
       <button class="btn go" type="submit">${mode === 'up' ? 'Create account' : mode === 'reset' ? 'Send reset link' : 'Sign in'}</button>
-      <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">
+      <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:14px">
         ${mode === 'in' ? '<button class="link" type="button" data-mode="up">New to the team? Create an account</button><button class="link" type="button" data-mode="reset">Forgot password</button>' : '<button class="link" type="button" data-mode="in">Back to sign in</button>'}
       </div>
     </form></div>`;
@@ -709,7 +780,7 @@ function loginView(mode = 'in', msg = '') {
   };
 }
 function newPasswordView() {
-  root.innerHTML = `<div class="login"><section class="brand"><div><h1>Set a new password</h1></div></section>
+  root.innerHTML = `<div class="login"><section class="brand"><a class="logo" href="#">${MARK}<b>Legacy</b><span>crm</span></a><div><h1>New <em>password.</em></h1></div><span></span></section>
     <form id="np" novalidate><h2>New password</h2><div class="field"><label for="np_pass">Password</label><input id="np_pass" type="password" autocomplete="new-password"></div><p class="err" id="np_err"></p><button class="btn go" type="submit">Save password</button></form></div>`;
   $('np').onsubmit = async e => {
     e.preventDefault();
