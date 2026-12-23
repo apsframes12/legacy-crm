@@ -114,7 +114,7 @@ function alerts() {
     out.push({ c: 'var(--red)', p: 'Overdue: ' + t.t, s: 'Was due ' + fmt(t.due), go: '#tasks' }));
   ALERTS.filter(x => x.kind !== 'task_overdue').forEach(x => {
     const m = /^\/athletes\/([0-9a-f-]{36})/.exec(x.link_path || '');
-    const go = m ? '#a-' + m[1] : x.link_path === '/tasks' ? '#tasks' : x.link_path === '/calendar' ? '#calendar' : '#today';
+    const go = m ? '#a-' + m[1] : x.link_path === '/tasks' ? '#tasks' : x.link_path === '/calendar' ? '#calendar' : '#desk';
     out.push({ id: x.id, c: SEVC[x.severity] || 'var(--blue)', p: x.message, s: x.user_id ? 'For you' : 'Team', go });
   });
   return out;
@@ -139,7 +139,7 @@ const lockIcon = () => '<svg width="16" height="16" viewBox="0 0 24 24" fill="no
 const CATC = { portal: 'var(--lime)', recruiting: 'var(--amber)', deal: 'var(--ink)', contact: 'var(--blue)' };
 const stamp = at => { const d = new Date(at), t = today(); return d >= t ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : MON[d.getMonth()].toLowerCase() + ' ' + d.getDate(); };
 const logRow = (u, showA = true) => { const a = byId(u.a); return `<div class="logrow"><time>${stamp(u.at)}</time><span class="dot" style="background:${CATC[u.cat] || 'var(--grey)'}"></span><p>${showA && a ? `<a href="#a-${a.id}"><b>${esc(fullName(a))}</b></a> ` : ''}${esc(u.text)}<small>${esc((u.who ? pname(u.who) : 'legacy').toLowerCase())} · ${esc(u.src.toLowerCase())}</small></p></div>`; };
-const logBox = (list, title, showA = true) => `<section class="log"><header><span class="mono"><span class="pulse"></span>${title}</span><span class="mono">${list.length} events</span></header>${list.map(u => logRow(u, showA)).join('') || '<div class="logrow"><time></time><span></span><p>Nothing logged yet.</p></div>'}</section>`;
+const logBox = (list, title, showA = true) => `<section class="log"><header><span class="mono"><span class="pulse"></span>${title}</span><span class="mono">${pl(list.length, 'event')}</span></header>${list.map(u => logRow(u, showA)).join('') || '<div class="logrow"><time></time><span></span><p>Nothing logged yet.</p></div>'}</section>`;
 const section = (title, right, body) => `<section class="sec"><div class="sech"><h2>${title}</h2><span class="mono">${right || ''}</span></div>${body}</section>`;
 const empty = msg => `<div class="empty">${msg}</div>`;
 const nextWindow = () => KEYDATES.filter(k => k.kind === 'portal_window' && (k.end ?? k.d) != null && (k.end ?? k.d) >= 0).sort((a, b) => a.d - b.d)[0];

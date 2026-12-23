@@ -259,3 +259,4 @@ dialog .x:hover{background:var(--hover)}
 @media (max-width:560px){.board{grid-template-columns:minmax(0,1fr)}.login .points{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){table{font-size:13.5px}.stacked thead{display:none}.stacked tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stacked td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stacked td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-family:var(--mono);font-size:11px;color:var(--dim)}.stacked td:empty{display:none}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.ahead + .sec{border-top:0;padding-top:0}
