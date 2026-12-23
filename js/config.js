@@ -1,0 +1,5 @@
+// Public connection details for the Legacy CRM database.
+// The publishable key is meant to be public: every table is protected by
+// logins and row-level security, so it can't read anything on its own.
+export const SUPABASE_URL = 'https://vjfmgwshksvrwzeufgtf.supabase.co';
+export const SUPABASE_KEY = 'sb_publishable_EQAbk-kvdyF48vTxjY6bdA_fvrD7hY8';

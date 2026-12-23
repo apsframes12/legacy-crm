@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Legacy · Athlete CRM</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;1,700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3E%3Crect width='30' height='30' fill='%2309090a'/%3E%3Cpath d='M4 3h7v17h12l-3 7H4z' fill='%23f3f2ee'/%3E%3Cpath d='M15 3h11l-4 9h-7z' fill='%23ff4b2b'/%3E%3C/svg%3E">
+</head>
+<body>
+<div id="root"><div class="loading">Loading…</div></div>
+
+<dialog id="logdlg" aria-labelledby="logtitle">
+  <header><h2 id="logtitle">Quick update</h2><button class="x" type="button" id="closelog" aria-label="Close">×</button></header>
+  <div class="body">
+    <textarea id="logtext" placeholder="Type it the way you'd text it"></textarea>
+    <p class="hint">Example: "Marcus has an official visit at SMU Friday. Harshit cut his highlights by Thursday."</p>
+    <div class="parsed" id="parsed"></div>
+    <div class="acts">
+      <button class="btn" type="button" id="readlog">Read it</button>
+      <button class="btn go" type="button" id="filelog" disabled>File it</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="formdlg" aria-labelledby="formtitle">
+  <header><h2 id="formtitle"></h2><button class="x" type="button" id="closeform" aria-label="Close">×</button></header>
+  <form class="body" id="form" novalidate>
+    <div class="formgrid" id="formfields"></div>
+    <p class="err" id="formerr"></p>
+    <div class="acts"><button class="btn" type="button" id="cancelform">Cancel</button><button class="btn go" type="submit" id="saveform">Save</button></div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
