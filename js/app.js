@@ -720,7 +720,7 @@ async function vAthlete(a) {
     </div>`;
   return `<a class="back" href="${a.lvl === 'hs' ? '#recruiting' : '#portal'}">← ${a.lvl === 'hs' ? 'recruiting' : 'portal board'}</a>
   <section class="ahead">${a.num ? `<span class="num" aria-hidden="true">${esc(a.num)}</span>` : ''}
-    <div class="ahero"><button class="photo" type="button" data-act="upload-photo" title="${a.photo ? 'Change photo' : 'Add a photo'}">${AV(a, 'xl')}<span>${a.photo ? 'Change photo' : 'Add photo'}</span></button><div><p class="kicker">athlete 360 · ${esc([a.lvl === 'hs' ? 'high school' : a.lvl, a.pos.toLowerCase(), a.num ? '#' + a.num : ''].filter(Boolean).join(' · '))}${a.minor ? ' · <span style="color:var(--amber)">minor</span>' : ''}${a.sample ? ' · sample' : ''}</p>
+    <div class="ahero"><button class="photo" type="button" data-act="upload-photo" title="${a.photo ? 'Change photo' : 'Add a photo'}">${AV(a, 'xl')}<span class="plab">${a.photo ? 'Change photo' : 'Add photo'}</span></button><div><p class="kicker">athlete 360 · ${esc([a.lvl === 'hs' ? 'high school' : a.lvl, a.pos.toLowerCase(), a.num ? '#' + a.num : ''].filter(Boolean).join(' · '))}${a.minor ? ' · <span style="color:var(--amber)">minor</span>' : ''}${a.sample ? ' · sample' : ''}</p>
       <h1>${esc(a.first)} <em>${esc(a.last)}</em></h1>
       <div class="facts">
         <div>${a.lvl === 'hs' ? 'high school' : 'school'}<b>${esc(a.school) || '–'}</b></div>
