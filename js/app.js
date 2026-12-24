@@ -1,4 +1,4 @@
-// Legacy Sports Advisors · Athlete CRM
+// Legacy ARM · Athlete Relationship Management
 // Plain JavaScript, no build step. Data and logins come from Supabase;
 // every table is protected by row-level security on the server.
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
@@ -556,7 +556,7 @@ function vTeam() {
     <td>${['admin', 'agent', 'intern'].includes(p.role) ? (ad ? `<input type="checkbox" class="cb" data-flag="can_view_private" data-pid="${p.id}" ${p.role === 'admin' || p.can_view_private ? 'checked' : ''} ${p.role === 'admin' ? 'disabled' : ''} aria-label="Private details">` : (p.role === 'admin' || p.can_view_private ? 'Yes' : 'No')) : '<span class="mono">–</span>'}</td>
     <td>${p.role === 'partner' ? `${PARTNERS.filter(x => x.profile_id === p.id).map(x => esc(byId(x.athlete_id) ? fullName(byId(x.athlete_id)) : '')).join(', ') || '<span class="mono">none</span>'}${ad ? ` <button class="btn sm" type="button" data-assign="${p.id}">Assign</button>` : ''}` : '<span class="mono">–</span>'}</td></tr>`).join('')}
   </tbody></table></div>`)}
-  ${panel('Assistants and integrations', '', `<div class="kv"><span>Audible (in-app assistant)</span><span>on · answers from your CRM data</span></div><div class="kv"><span>Claude for smarter Audible answers</span><span>needs a Claude API key</span></div><div class="kv"><span>Sprout Social (social stats and posting)</span><span>needs your Sprout account</span></div><div class="kv"><span>DocuSign (e-signatures)</span><span>needs your DocuSign account</span></div><div class="kv"><span>Mr. Malloy's assistant and Claude</span><span>add updates and tasks with add_update and add_task</span></div>`, 'mt')}`;
+  ${panel('Assistants and integrations', '', `<div class="kv"><span>Audible (in-app assistant)</span><span>on · answers from your Legacy ARM data</span></div><div class="kv"><span>Claude for smarter Audible answers</span><span>needs a Claude API key</span></div><div class="kv"><span>Sprout Social (social stats and posting)</span><span>needs your Sprout account</span></div><div class="kv"><span>DocuSign (e-signatures)</span><span>needs your DocuSign account</span></div><div class="kv"><span>Mr. Malloy's assistant and Claude</span><span>add updates and tasks with add_update and add_task</span></div>`, 'mt')}`;
 }
 
 /* ---------------- athlete 360 ---------------- */
@@ -678,7 +678,7 @@ function vPartner() {
   <div class="dash">${mine.map(a => panel(esc(fullName(a)), `<button class="btn sm go" type="button" data-pupload="${a.id}">Upload</button>`, mediaGrid(MEDIA.filter(m => m.athlete_id === a.id), false), 's6')).join('') || empty('No athletes assigned yet. Legacy will assign you once they\'re ready.')}</div>`;
 }
 function pendingView() {
-  root.innerHTML = `<div class="login"><section class="brand"><a class="logo" href="#">${MARK}<b>Legacy</b><span>crm</span></a><div><p class="kicker"><span class="pulse"></span>account created</p><h1>Almost <em>in.</em></h1><p>Your account is waiting for an admin at Legacy to approve it. Ask Mr. Malloy or Avy to set your role on the Team page, then refresh.</p></div><span></span></section>
+  root.innerHTML = `<div class="login"><section class="brand"><a class="logo" href="#">${MARK}<b>Legacy</b><span>arm</span></a><div><p class="kicker"><span class="pulse"></span>account created</p><h1>Almost <em>in.</em></h1><p>Your account is waiting for an admin at Legacy to approve it. Ask Mr. Malloy or Avy to set your role on the Team page, then refresh.</p></div><span></span></section>
   <form onsubmit="return false"><h2>${esc(me.full_name)}</h2><p class="mono">${esc(me.email || '')}</p><button class="btn" type="button" id="refreshme">Check again</button><button class="link" type="button" id="signout2">Sign out</button></form></div>`;
   $('refreshme').onclick = () => start(session);
   $('signout2').onclick = () => sb.auth.signOut();
@@ -690,7 +690,7 @@ function audibleAnswer(raw) {
   const q = raw.toLowerCase().trim(), out = [];
   const a = A.find(x => q.includes(x.first.toLowerCase()) || q.includes(x.last.toLowerCase()));
   const link = x => `<a href="#a-${x.id}">${esc(fullName(x))}</a>`;
-  if (/^(help|what can you do|\?)$/.test(q)) return 'I read everything in the CRM. Try: <b>brief me</b>, <b>who needs a check-in</b>, <b>best schools for Marcus</b>, <b>tell me about Jalen</b>, <b>what\'s overdue</b>, <b>deals ending</b>, <b>prospects</b>, <b>what\'s this week</b>, or start with <b>log</b> to file a quick update.';
+  if (/^(help|what can you do|\?)$/.test(q)) return 'I read everything in Legacy ARM. Try: <b>brief me</b>, <b>who needs a check-in</b>, <b>best schools for Marcus</b>, <b>tell me about Jalen</b>, <b>what\'s overdue</b>, <b>deals ending</b>, <b>prospects</b>, <b>what\'s this week</b>, or start with <b>log</b> to file a quick update.';
   if (/^log |^note |^update /.test(q)) { setTimeout(() => { $('audible').classList.remove('open'); openLog(raw.replace(/^(log|note|update)\s+/i, '')); readNote(); }, 50); return 'Opening a quick update with that note so you can check it before it files.'; }
   if (a && /(school|match|fit|where|best)/.test(q)) {
     const ms = matches(a).slice(0, 3);
@@ -714,10 +714,10 @@ function audibleAnswer(raw) {
     const w = nextWindow(), late = TASKS.filter(t => !t.done && t.due != null && t.due < 0).length, mv = allMoves().slice(0, 3);
     return `${w && w.d > 0 ? 'Portal opens in ' + pl(w.d, 'day') + '. ' : ''}${late ? pl(late, 'task') + ' overdue. ' : ''}${A.filter(quiet).length} athletes need a check-in. ${KEYDATES.filter(k => k.d === 0).length ? KEYDATES.filter(k => k.d === 0).map(k => esc(k.t)).join(', ') + ' today. ' : ''}<br>Top moves:<ul>${mv.map(m => `<li>${esc(m.p)}</li>`).join('')}</ul>`;
   }
-  return 'I couldn\'t match that to anything in the CRM yet. Try <b>help</b> to see what I can answer, or name an athlete.';
+  return 'I couldn\'t match that to anything in Legacy ARM yet. Try <b>help</b> to see what I can answer, or name an athlete.';
 }
 function drawChat() {
-  $('chatlog').innerHTML = CHAT.map(m => `<div class="msg ${m.who}">${m.who === 'bot' ? m.html : esc(m.text)}</div>`).join('') || `<div class="msg bot">I'm <b>Audible</b>, your play-caller. Ask about any athlete, school match, deal, prospect or what's due. I answer from what's in the CRM.</div>`;
+  $('chatlog').innerHTML = CHAT.map(m => `<div class="msg ${m.who}">${m.who === 'bot' ? m.html : esc(m.text)}</div>`).join('') || `<div class="msg bot">I'm <b>Audible</b>, your play-caller. Ask about any athlete, school match, deal, prospect or what's due. I answer from what's in Legacy ARM.</div>`;
   $('chatlog').scrollTop = 1e6;
 }
 function ask(text) { if (!text.trim()) return; CHAT.push({ who: 'me', text }); CHAT.push({ who: 'bot', html: audibleAnswer(text) }); drawChat(); }
@@ -730,7 +730,7 @@ const MARK = '<svg width="26" height="26" viewBox="0 0 30 30" aria-hidden="true"
 function shell() {
   const partner = me.role === 'partner';
   root.innerHTML = `<div class="app${partner ? ' solo' : ''}">
-  ${partner ? '' : `<aside class="side"><a class="logo" href="#desk" aria-label="Legacy Sports Advisors">${MARK}<b>Legacy</b><span>crm</span></a><nav id="nav"></nav>
+  ${partner ? '' : `<aside class="side"><a class="logo" href="#desk" aria-label="Legacy Sports Advisors">${MARK}<b>Legacy</b><span>arm</span></a><nav id="nav"></nav>
     <button class="aud" type="button" data-act="audible"><span class="pulse"></span><span><b>Audible</b><small>ask anything</small></span></button></aside>`}
   <div class="mainwrap">
   <header class="top">
@@ -1160,7 +1160,7 @@ function bindView(view) {
     if ((el = g('[data-prospect]'))) { prospectForm(PROSPECTS.find(p => p.id === el.dataset.prospect)); return; }
     if ((el = g('[data-addschool]'))) { const a = current(); if (a) { el.disabled = true; run(sb.from('recruiting').upsert({ athlete_id: a.id, school_id: el.dataset.addschool, stage: 'interest' }, { onConflict: 'athlete_id,school_id' }), 'Added to ' + a.first + '\'s schools'); } return; }
     if ((el = g('[data-intel]'))) { intelForm(el.dataset.intel); return; }
-    if ((el = g('[data-esign]'))) { openForm('Send for e-signature', [{ id: 'info', label: 'E-signature needs a DocuSign (or Dropbox Sign) account connected to the CRM. Until then, send the PDF from your email and mark it "Out for signature" here.', type: 'checkbox', wide: true }], async v => { if (v.info) throwIf(await sb.from('contracts').update({ status: 'sent' }).eq('id', el.dataset.esign)); await refresh(v.info ? 'Marked out for signature' : ''); }, 'Mark out for signature'); return; }
+    if ((el = g('[data-esign]'))) { openForm('Send for e-signature', [{ id: 'info', label: 'E-signature needs a DocuSign (or Dropbox Sign) account connected to Legacy ARM. Until then, send the PDF from your email and mark it "Out for signature" here.', type: 'checkbox', wide: true }], async v => { if (v.info) throwIf(await sb.from('contracts').update({ status: 'sent' }).eq('id', el.dataset.esign)); await refresh(v.info ? 'Marked out for signature' : ''); }, 'Mark out for signature'); return; }
     if ((el = g('[data-file]'))) { openFile(el.dataset.file); return; }
     if ((el = g('[data-kupload]'))) { uploadContract(el.dataset.kupload); return; }
     if ((el = g('[data-mstat]'))) { run(sb.from('media').update({ status: el.dataset.mstat }).eq('id', el.dataset.mid), el.dataset.mstat === 'approved' ? 'Approved' : 'Rejected'); return; }
@@ -1271,8 +1271,8 @@ function loginView(mode = 'in', msg = '') {
   me = null;
   root.innerHTML = `<div class="login">
     <section class="brand">
-      <a class="logo" href="#" aria-label="Legacy Sports Advisors">${MARK}<b>Legacy</b><span>crm</span></a>
-      <div><p class="kicker"><span class="pulse"></span>legacy sports advisors · team only</p><h1>Every athlete. <em>Every move.</em></h1><p>The portal board, recruiting, deals and tasks in one place, with the next move for every player waiting when you log in.</p></div>
+      <a class="logo" href="#" aria-label="Legacy Sports Advisors">${MARK}<b>Legacy</b><span>arm</span></a>
+      <div><p class="kicker"><span class="pulse"></span>legacy arm · athlete relationship management</p><h1>Every athlete. <em>Every move.</em></h1><p>The portal board, recruiting, deals and tasks in one place, with the next move for every player waiting when you log in.</p></div>
       <div class="points"><div><span class="dot" style="background:var(--lime)"></span>portal windows and commitments</div><div><span class="dot" style="background:var(--amber)"></span>visits, offers and film</div><div><span class="dot" style="background:var(--ink)"></span>deals and renewals</div><div><span class="dot" style="background:var(--blue)"></span>who needs a check-in</div></div>
     </section>
     <form id="auth" novalidate>
@@ -1308,7 +1308,7 @@ function loginView(mode = 'in', msg = '') {
   };
 }
 function newPasswordView() {
-  root.innerHTML = `<div class="login"><section class="brand"><a class="logo" href="#">${MARK}<b>Legacy</b><span>crm</span></a><div><h1>New <em>password.</em></h1></div><span></span></section>
+  root.innerHTML = `<div class="login"><section class="brand"><a class="logo" href="#">${MARK}<b>Legacy</b><span>arm</span></a><div><h1>New <em>password.</em></h1></div><span></span></section>
     <form id="np" novalidate><h2>New password</h2><div class="field"><label for="np_pass">Password</label><input id="np_pass" type="password" autocomplete="new-password"></div><p class="err" id="np_err"></p><button class="btn go" type="submit">Save password</button></form></div>`;
   $('np').onsubmit = async e => {
     e.preventDefault();
@@ -1330,7 +1330,7 @@ async function start(s) {
     if (me.role === 'pending') { pendingView(); return; }
     if (!isStaff() && me.role !== 'partner') { loginView('in', 'Your account doesn\'t have access yet.'); return; }
     shell(); render();
-  } catch (e) { root.innerHTML = `<div class="loading">Couldn't load the CRM: ${esc(e.message || e)}</div>`; }
+  } catch (e) { root.innerHTML = `<div class="loading">Couldn't load Legacy ARM: ${esc(e.message || e)}</div>`; }
 }
 let started = false;
 sb.auth.onAuthStateChange((event, s) => {
