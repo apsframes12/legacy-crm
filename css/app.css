@@ -476,3 +476,31 @@ a.ce[href]:hover{background:color-mix(in srgb,var(--c) 28%,transparent)}
 @media (max-width:980px){.aud{padding:6px 12px 6px 8px}.aud small{display:none}.aud .bot{width:28px;height:28px}.aud .pulse{display:none}}
 @media (max-width:760px){.audbar{grid-template-columns:auto minmax(0,1fr);grid-template-areas:"ic tx" "in in" "ch ch"}.fab{padding:10px;right:16px;bottom:16px}.fab span{display:none}}
 .sugg .chip{flex:none}.aud small{white-space:nowrap}
+
+/* ---------- player photos, vault, stats ---------- */
+.av{--h:90;position:relative;display:inline-grid;place-items:center;flex:none;width:44px;height:44px;border-radius:50%;background:radial-gradient(circle at 30% 25%,hsl(var(--h) 22% 30%),hsl(var(--h) 18% 12%) 70%);background-size:cover;background-position:center;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12);overflow:hidden}
+.av i{font-family:var(--serif);font-size:18px;color:rgba(255,255,255,.82);letter-spacing:.02em}
+.av.img i{display:none}
+.av.xs{width:22px;height:22px}.av.xs i{font-size:10px}
+.av.sm{width:34px;height:34px}.av.sm i{font-size:14px}
+.av.xl{width:112px;height:112px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14),0 0 0 4px var(--bg),0 0 0 5px rgba(200,255,61,.45)}.av.xl i{font-size:44px}
+.who{display:flex;align-items:center;gap:12px;min-width:0}
+.results .who{display:inline-flex;gap:8px}
+.ahero{display:flex;gap:26px;align-items:flex-end}
+.photo{position:relative;background:none;border:0;padding:0;cursor:pointer;border-radius:50%;flex:none}
+.photo span{position:absolute;left:50%;bottom:-8px;transform:translateX(-50%);font-family:var(--mono);font-size:10.5px;background:var(--raise);border:1px solid var(--line2);border-radius:20px;padding:2px 9px;color:var(--mute);white-space:nowrap;opacity:0;transition:opacity .15s}
+.photo:hover span,.photo:focus-visible span{opacity:1}
+.vault{display:grid;gap:14px}
+.vault .panel>header a.who:hover h2{text-decoration:underline;text-underline-offset:3px}
+.season{padding:12px 0;border-bottom:1px solid var(--line)}
+.season:last-child{border-bottom:0}
+.season .sh{display:flex;align-items:baseline;gap:12px}
+.season .sh b{font-family:var(--serif);font-weight:400;font-size:28px;line-height:1}
+.season .sh .x{margin-left:auto;background:none;border:0;color:var(--dim);cursor:pointer;width:28px;height:28px;font-size:17px;border-radius:50%}
+.season .sh .x:hover{color:var(--ink);background:var(--raise)}
+.sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-top:10px}
+.sgrid div{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.sgrid span{display:block;font-family:var(--mono);font-size:10.5px;color:var(--dim)}
+.sgrid b{display:block;font-family:var(--serif);font-weight:400;font-size:24px;line-height:1.1;margin-top:2px}
+.links{display:flex;flex-wrap:wrap;gap:8px;padding:12px 0}
+@media (max-width:760px){.ahero{flex-direction:column;align-items:flex-start;gap:18px}.av.xl{width:88px;height:88px}}

@@ -10,7 +10,7 @@ function makeMock(role){
     profiles:[{id:U,full_name:'Demo Agent',email:'demo@example.com',role:'admin',can_view_finances:true,can_view_private:true,created_at:'1'},{id:H,full_name:'Demo Intern',email:'intern@example.com',role:'intern',can_view_finances:false,can_view_private:false,created_at:'2'},{id:PT,full_name:'Demo Photographer',email:'photo@example.com',role:'partner',can_view_finances:false,can_view_private:false,created_at:'3'},{id:PN,full_name:'New Sign-up',email:'new@example.com',role:'pending',can_view_finances:false,can_view_private:false,created_at:'4'}],
     schools:[{id:'s1',name:'Texas State',kind:'college'},{id:'s2',name:'SMU',kind:'college'},{id:'s3',name:'Baylor',kind:'college'},{id:'s4',name:'Lakeview HS',kind:'high_school'}],
     athletes:[],portal_entries:[],recruiting:[],contacts:[],updates:[],tasks:[],key_dates:[],alerts:[],deals:[],
-    athlete_private:[], inbox:[], program_fit:[], school_intel:[], social_accounts:[], social_snapshots:[], social_posts:[], media:[], content_queue:[], prospects:[], athlete_partners:[], contracts:[]
+    athlete_private:[], inbox:[], program_fit:[], athlete_stats:[], school_intel:[], social_accounts:[], social_snapshots:[], social_posts:[], media:[], content_queue:[], prospects:[], athlete_partners:[], contracts:[]
   };
   const S=n=>{let s=db.schools.find(x=>x.name===n);if(!s){s={id:'s'+db.schools.length+1,name:n,kind:/HS$/.test(n)?'high_school':'college'};db.schools.push(s);}return s.id;};
   const ago=d=>new Date(Date.now()-d*864e5).toISOString();
@@ -47,6 +47,11 @@ function makeMock(role){
   [['Vale',2004,0,8],['Lawson',2009,1,-20],['Ortiz',2005,0,15],['Reece',2009,0,26]].forEach(x=>{const d=new Date();d.setDate(d.getDate()+x[3]);db.athlete_private.push({athlete_id:id(x[0]),date_of_birth:x[1]+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')});});
   [['Vale','call','Talked through the SMU visit plan and travel.',1],['Vale','text','Sent the visit itinerary.',3],['Vale','in_person','Lunch after practice. Feels good about SMU and Iowa State.',9],['Vale','call','Portal entry paperwork walk-through.',16],['Ortiz','call','Houston visit went well. Still wants Arkansas.',9],['Ortiz','text','Checked in on Ridgeline counter.',14],['Hale','video','Commitment graphic review with family.',1],['Lawson','call','Called mom about Texas State unofficial.',4],['Pope','text','Memphis visit details.',5],['Mensah','dm','Ridgeline round two idea.',2]].forEach((x,i)=>db.updates.push({id:'uc'+i,athlete_id:id(x[0]),author_id:i%3?U:H,source:'manual',category:'contact',contact_method:x[1],body:x[2],created_at:new Date(Date.now()-x[3]*864e5-3*36e5).toISOString()}));
   db.updates.sort((a,b)=>b.created_at.localeCompare(a.created_at));
+
+  // stats and PFF grades, and contracts tied to deals
+  [['Vale',2025,'manual','Texas State',12,{Defense:{TOT:58,SOLO:41,INT:3,PD:11,TFL:2}}],['Vale',2025,'pff',null,null,{overall:78.4,defense:79.1,coverage:81.2,run_defense:70.5,tackling:74.0,snaps:742}],['Vale',2024,'manual','Texas State',11,{Defense:{TOT:44,SOLO:30,INT:1,PD:7}}],['Ortiz',2025,'manual','North Texas',12,{Receiving:{REC:61,YDS:842,TD:7,YPR:13.8,LONG:64}}],['Ortiz',2025,'pff',null,null,{overall:71.2,offense:71.8,receiving:73.0,snaps:688}],['Whitfield',2025,'manual','UTSA',10,{Passing:{COMPLETIONS:188,ATT:301,YDS:2244,TD:15,INT:6},Rushing:{CAR:54,YDS:212,TD:3}}],['Lawson',2025,'maxpreps','Lakeview HS',12,{Rushing:{CAR:221,YDS:1688,TD:22,YPC:7.6},Receiving:{REC:18,YDS:240,TD:2}}]].forEach((x,i)=>db.athlete_stats.push({id:'st'+i,athlete_id:id(x[0]),season:x[1],source:x[2],team:x[3],games:x[4],stats:x[5]}));
+  db.contracts.forEach(k=>{const d=db.deals.find(d=>d.athlete_id===k.athlete_id&&d.brand===k.counterparty);if(d)k.deal_id=d.id;});
+  db.contracts.find(k=>k.id==='ct0').file_path='contracts/demo-agency.pdf';db.contracts.find(k=>k.id==='ct1').file_path='contracts/demo-northgate.pdf';
   const log=[];
   function qb(table){
     let rows=db[table]||[], op='select', payload=null, single=false, filters=[], conflict=['id'];
@@ -71,6 +76,7 @@ function makeMock(role){
   return { log, db,
     createClient(){ return {
       from:qb,
+      functions:{ invoke(){ return Promise.resolve({data:{error:'not_configured'},error:null}); } },
       storage:{ from(){ const pic=p=>{const n=[...p].reduce((a,c)=>a+c.charCodeAt(0),0),h=n%360;return 'data:image/svg+xml;utf8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl('+h+',30%,22%)"/><stop offset="1" stop-color="#0b0b0c"/></linearGradient></defs><rect width="400" height="300" fill="url(#g)"/><circle cx="300" cy="90" r="70" fill="hsl('+h+',60%,60%)" opacity=".25"/><text x="24" y="270" font-family="monospace" font-size="14" fill="rgba(255,255,255,.6)">sample photo</text></svg>');};
         return { upload(path){ log.push(['upload',path]); return Promise.resolve({data:{path},error:null}); }, createSignedUrl(p){ return Promise.resolve({data:{signedUrl:pic(p)},error:null}); }, createSignedUrls(ps){ return Promise.resolve({data:ps.map(p=>({path:p,signedUrl:pic(p)})),error:null}); } }; } },
       rpc(name){ log.push(['rpc',name]); return Promise.resolve({data: name==='deals_overview'?db.deals.map(({value_cents,...d})=>d):1, error:null}); },
