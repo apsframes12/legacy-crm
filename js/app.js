@@ -36,8 +36,8 @@ const RSTAGE = { interest: 'Interest', contact: 'Contact', offer: 'Offer', unoff
 const RCOL = { interest: 'var(--grey)', contact: 'var(--grey)', offer: 'var(--ink)', unofficial_visit: 'var(--amber)', official_visit: 'var(--amber)', committed: 'var(--lime)', signed: 'var(--lime)', decommitted: 'var(--red)', declined: 'var(--dim)' };
 const isVisit = s => s === 'official_visit' || s === 'unofficial_visit';
 const DKIND = { nil: 'NIL', endorsement: 'Endorsement', appearance: 'Appearance', social: 'Social', merch: 'Merch', camp: 'Camp', other: 'Other' };
-const KMAP = { portal_window: 'portal', visit: 'visit', meeting: 'meeting', signing_day: 'portal', deadline: 'portal' };
-const KCOL = { portal: 'var(--lime)', visit: 'var(--amber)', deal: 'var(--ink)', meeting: 'var(--blue)', other: 'var(--grey)' };
+const KMAP = { portal_window: 'portal', visit: 'visit', meeting: 'meeting', signing_day: 'portal', deadline: 'portal', game: 'game', dead_period: 'other', quiet_period: 'other' };
+const KCOL = { portal: 'var(--lime)', visit: 'var(--amber)', game: 'var(--coral)', deal: 'var(--ink)', birthday: '#d9a6ff', meeting: 'var(--blue)', prospect: '#7fe0c8', other: 'var(--grey)' };
 const SEVC = { urgent: 'var(--red)', warning: 'var(--amber)', info: 'var(--blue)' };
 const SRC = { manual: 'Manual', quick_update: 'Quick update', assistant: 'Assistant', system: 'System' };
 const dealCol = s => s === 'active' || s === 'signed' ? 'var(--lime)' : s === 'completed' || s === 'lost' ? 'var(--grey)' : 'var(--amber)';
@@ -45,10 +45,12 @@ const dealCol = s => s === 'active' || s === 'signed' ? 'var(--lime)' : s === 'c
 /* ---------------- state ---------------- */
 let session = null, me = null;
 let PEOPLE = {}, A = [], SCHOOLS = [], TASKS = [], UPDATES = [], KEYDATES = [], ALERTS = [];
-let hlevel = 'all', tfilter = 'mine';
+let INTEL = [], PROSPECTS = [], CONTRACTS = [], QUEUE = [], MEDIA = [], PARTNERS = [];
+let hlevel = 'all', tfilter = 'mine', ptab = 'overview', calMonth = 0, calTypes = null, rosterSort = 'last';
 const canMoney = () => !!me && (me.role === 'admin' || me.can_view_finances);
 const canPrivate = () => !!me && (me.role === 'admin' || me.can_view_private);
 const isAdmin = () => !!me && me.role === 'admin';
+const isStaff = () => !!me && ['admin', 'agent', 'intern'].includes(me.role);
 const byId = id => A.find(a => a.id === id);
 const fullName = a => a.first + ' ' + a.last;
 const pname = id => PEOPLE[id]?.name || 'Unassigned';
@@ -57,20 +59,35 @@ const pname = id => PEOPLE[id]?.name || 'Unassigned';
 async function load() {
   const uid = session.user.id;
   const q = (p) => p.then(r => { if (r.error) throw r.error; return r.data; });
-  const [profiles, schools, athletes, portal, recruiting, contacts, updates, tasks, keydates, alerts] = await Promise.all([
+  const mine = await q(sb.from('profiles').select('*').eq('id', uid).maybeSingle());
+  me = mine || null;
+  if (!me) return;
+  if (me.role === 'partner') return loadPartner(q);
+  if (!isStaff()) return;
+  const [profiles, schools, athletes, portal, recruiting, contacts, updates, tasks, keydates, alerts, fit, intel, accts, snaps, posts, media, queue, prospects, partners] = await Promise.all([
     q(sb.from('profiles').select('*').order('created_at')),
     q(sb.from('schools').select('id,name,kind')),
     q(sb.from('athletes').select('*').order('last_name')),
     q(sb.from('portal_entries').select('*').order('created_at', { ascending: false })),
     q(sb.from('recruiting').select('*')),
     q(sb.from('contacts').select('*')),
-    q(sb.from('updates').select('*').order('created_at', { ascending: false }).limit(300)),
+    q(sb.from('updates').select('*').order('created_at', { ascending: false }).limit(500)),
     q(sb.from('tasks').select('*')),
     q(sb.from('key_dates').select('*')),
-    q(sb.from('alerts').select('*').is('dismissed_at', null).order('created_at', { ascending: false }).limit(100))
+    q(sb.from('alerts').select('*').is('dismissed_at', null).order('created_at', { ascending: false }).limit(100)),
+    q(sb.from('program_fit').select('*')),
+    q(sb.from('school_intel').select('*')),
+    q(sb.from('social_accounts').select('*')),
+    q(sb.from('social_snapshots').select('*').order('taken_on')),
+    q(sb.from('social_posts').select('*').order('posted_on', { ascending: false })),
+    q(sb.from('media').select('*').order('created_at', { ascending: false })),
+    q(sb.from('content_queue').select('*').order('created_at', { ascending: false })),
+    q(sb.from('prospects').select('*').order('created_at', { ascending: false })),
+    q(sb.from('athlete_partners').select('*'))
   ]);
-  me = profiles.find(p => p.id === uid) || null;
   const deals = canMoney() ? await q(sb.from('deals').select('*')) : await q(sb.rpc('deals_overview'));
+  const contracts = canMoney() ? await q(sb.from('contracts').select('*').order('created_at', { ascending: false })) : [];
+  const dobs = canPrivate() ? await q(sb.from('athlete_private').select('athlete_id,date_of_birth')) : [];
   PEOPLE = {};
   profiles.forEach(p => {
     const first = (p.full_name || p.email || '?').split(/\s+/)[0];
@@ -82,27 +99,89 @@ async function load() {
   const now = Date.now();
   A = athletes.map(a => {
     const p = portal.find(x => x.athlete_id === a.id);
+    const accounts = accts.filter(s => s.athlete_id === a.id).map(s => {
+      const ss = snaps.filter(x => x.account_id === s.id);
+      const last = ss[ss.length - 1];
+      return { id: s.id, platform: s.platform, handle: s.handle, url: s.url, snaps: ss, followers: last?.followers || 0, eng: last?.engagement_rate != null ? +last.engagement_rate : null };
+    });
+    const dob = dobs.find(d => d.athlete_id === a.id)?.date_of_birth || null;
     return {
       id: a.id, first: a.first_name, last: a.last_name, pos: a.position || '', raw: a,
-      lvl: a.level === 'high_school' ? 'hs' : a.level, school: sName(a.current_school_id), elig: a.eligibility_left, cls: a.grad_year,
+      lvl: a.level === 'high_school' ? 'hs' : a.level, school: sName(a.current_school_id), schoolId: a.current_school_id, elig: a.eligibility_left, cls: a.grad_year,
       ht: ht(a.height_inches), wt: a.weight_lbs, num: a.jersey_number || '', home: a.hometown || '', agent: a.primary_agent_id,
       contact: a.last_contacted_at ? -Math.floor((now - new Date(a.last_contacted_at)) / 864e5) : null, every: a.contact_every_days || 14,
-      minor: a.is_minor, sample: a.is_sample,
+      minor: a.is_minor, sample: a.is_sample, dob, film: a.film_url,
       portal: p ? { id: p.id, stage: p.stage, entered: offset(p.entered_on), committed: sName(p.committed_school_id), posted: p.announcement_posted } : null,
-      schools: recruiting.filter(r => r.athlete_id === a.id).map(r => ({ id: r.id, n: sName(r.school_id), s: r.stage, d: offset(r.visit_date), coach: r.coach_name || '', fit: r.fit_score })),
+      schools: recruiting.filter(r => r.athlete_id === a.id).map(r => ({ id: r.id, sid: r.school_id, n: sName(r.school_id), s: r.stage, d: offset(r.visit_date), coach: r.coach_name || '', fit: r.fit_score })),
       deals: deals.filter(d => d.athlete_id === a.id).map(d => ({ id: d.id, b: d.brand, k: DKIND[d.kind] || d.kind, s: d.stage, v: d.value_cents != null ? d.value_cents / 100 : null, end: offset(d.end_date) })),
-      contacts: contacts.filter(c => c.athlete_id === a.id).map(c => ({ n: c.name, r: c.relationship || '', p: c.phone || c.email || '' }))
+      contacts: contacts.filter(c => c.athlete_id === a.id).map(c => ({ n: c.name, r: c.relationship || '', p: c.phone || c.email || '' })),
+      fit: fit.filter(f => f.athlete_id === a.id).map(f => ({ sid: f.school_id, n: sName(f.school_id), overall: f.overall, scores: f.scores || {} })).sort((x, y) => (y.overall || 0) - (x.overall || 0)),
+      social: accounts,
+      posts: posts.filter(x => x.athlete_id === a.id),
+      partners: partners.filter(x => x.athlete_id === a.id).map(x => x.profile_id)
     };
   });
+  A.forEach(a => a.score = socialScore(a));
   TASKS = tasks.map(t => ({ id: t.id, t: t.title, a: t.athlete_id, who: t.assigned_to, due: offset(t.due_date), pri: t.priority, done: t.stage === 'done' }));
-  UPDATES = updates.map(u => ({ a: u.athlete_id, who: u.author_id, src: SRC[u.source] || u.source, text: u.body, at: u.created_at, cat: u.category, h: Math.max(0, Math.floor((now - new Date(u.created_at)) / 36e5)) }));
+  UPDATES = updates.map(u => ({ id: u.id, a: u.athlete_id, who: u.author_id, src: SRC[u.source] || u.source, text: u.body, at: u.created_at, cat: u.category, method: u.contact_method, h: Math.max(0, Math.floor((now - new Date(u.created_at)) / 36e5)) }));
   KEYDATES = keydates.map(k => ({ id: k.id, t: k.title, k: KMAP[k.kind] || 'other', kind: k.kind, d: offset(k.starts_on), end: offset(k.ends_on), a: k.athlete_id }));
   if (canMoney()) A.forEach(a => a.deals.filter(d => (d.s === 'active' || d.s === 'signed') && d.end != null).forEach(d =>
-    KEYDATES.push({ t: d.b + ' deal ends · ' + fullName(a), k: 'deal', d: d.end, a: a.id })));
+    KEYDATES.push({ t: d.b + ' deal ends · ' + fullName(a), k: 'deal', kind: 'deal', d: d.end, a: a.id })));
+  // birthdays this year and next (private details only)
+  A.filter(a => a.dob).forEach(a => {
+    const [, m, d] = a.dob.split('-').map(Number), t = today();
+    let b = new Date(t.getFullYear(), m - 1, d); if (b < t) b.setFullYear(t.getFullYear() + 1);
+    const age = b.getFullYear() - +a.dob.slice(0, 4);
+    KEYDATES.push({ t: a.first + ' ' + a.last + ' turns ' + age, k: 'birthday', kind: 'birthday', d: Math.round((b - t) / 864e5), a: a.id });
+  });
+  prospects.filter(p => p.next_step_on && !['signed', 'passed'].includes(p.stage)).forEach(p =>
+    KEYDATES.push({ t: (p.next_step || 'Follow up') + ' · ' + p.first_name + ' ' + p.last_name + ' (prospect)', k: 'prospect', kind: 'prospect', d: offset(p.next_step_on) }));
   ALERTS = alerts;
+  INTEL = intel; PROSPECTS = prospects; CONTRACTS = contracts; QUEUE = queue; MEDIA = media; PARTNERS = partners;
+}
+async function loadPartner(q) {
+  const [athletes, media, partners] = await Promise.all([
+    q(sb.from('athletes').select('id,first_name,last_name,position')),
+    q(sb.from('media').select('*').order('created_at', { ascending: false })),
+    q(sb.from('athlete_partners').select('*'))
+  ]);
+  PEOPLE = { [me.id]: { ...me, name: (me.full_name || 'You').split(/\s+/)[0], ini: '' } };
+  A = athletes.map(a => ({ id: a.id, first: a.first_name, last: a.last_name, pos: a.position || '' }));
+  MEDIA = media; PARTNERS = partners;
 }
 async function refresh(msg) { try { await load(); render(); if (msg) toast(msg); } catch (e) { fail(e, 'Couldn\'t load'); } }
 async function run(p, msg) { const r = await p; if (r.error) { fail(r.error); return false; } await refresh(msg); return true; }
+
+/* ---------------- social score and school matching ---------------- */
+function socialScore(a) {
+  if (!a.social?.length) return null;
+  const followers = a.social.reduce((n, s) => n + s.followers, 0);
+  const prev = a.social.reduce((n, s) => { const o = s.snaps.length > 1 ? s.snaps[s.snaps.length - 2].followers : s.followers; return n + o; }, 0);
+  const growth = prev ? (followers - prev) / prev : 0;
+  const engs = a.social.map(s => s.eng).filter(x => x != null);
+  const eng = engs.length ? engs.reduce((x, y) => x + y, 0) / engs.length : 0;
+  const score = Math.round(.4 * Math.min(100, eng * 10) + .4 * Math.min(100, Math.max(0, growth) * 500) + .2 * Math.min(100, Math.log10(Math.max(1, followers)) / 5 * 100));
+  return { score, followers, growth, eng };
+}
+function matches(a) {
+  const ids = new Set([...a.fit.map(f => f.sid), ...a.schools.map(s => s.sid), ...INTEL.filter(i => (i.position_needs || []).includes(a.pos)).map(i => i.school_id)]);
+  if (a.schoolId) ids.delete(a.schoolId);
+  const nil = { high: 100, mid: 60, low: 30 };
+  return [...ids].map(sid => {
+    const s = SCHOOLS.find(x => x.id === sid); if (!s || s.kind !== 'college') return null;
+    const f = a.fit.find(x => x.sid === sid), i = INTEL.find(x => x.school_id === sid), inPlay = a.schools.find(x => x.sid === sid);
+    const fitScore = f?.overall ?? 50, rel = i?.relationship ? i.relationship / 5 * 100 : 40;
+    const need = i ? ((i.position_needs || []).includes(a.pos) ? 100 : 30) : 50, money = i?.nil_budget ? nil[i.nil_budget] : 50;
+    const total = Math.round(.55 * fitScore + .25 * rel + .15 * need + .05 * money);
+    const why = [];
+    if (f) why.push('ProgramFit ' + f.overall); else why.push('no ProgramFit data yet');
+    if (i?.relationship >= 4) why.push('strong staff relationship'); else if (i?.relationship) why.push('relationship ' + i.relationship + '/5');
+    if (i && (i.position_needs || []).includes(a.pos)) why.push('needs a ' + a.pos);
+    if (i?.nil_budget === 'high') why.push('big NIL budget');
+    if (inPlay) why.push((RSTAGE[inPlay.s] || inPlay.s).toLowerCase() + ' already');
+    return { sid, n: s.name, total, fit: fitScore, rel, need, money, why, inPlay: !!inPlay, hasFit: !!f, hasIntel: !!i, note: i?.notes || '' };
+  }).filter(Boolean).sort((x, y) => y.total - x.total);
+}
 
 /* ---------------- alerts (server alerts + live window check) ---------------- */
 function alerts() {
@@ -127,6 +206,8 @@ const ini = p => p && PEOPLE[p] ? `<span class="ini" title="${esc(PEOPLE[p].full
 const contactTxt = a => a.contact == null ? 'Never' : (-a.contact === 0 ? 'Today' : -a.contact + 'd ago');
 const quiet = a => a.contact == null || -a.contact >= a.every;
 const yrs = n => n + ' yr' + (n === 1 ? '' : 's');
+const kfmt = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'K' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'K' : String(n);
+const money0 = v => v >= 1000 ? '$' + kfmt(v) : money(v);
 function taskRow(t, showA = true) {
   const a = byId(t.a), late = !t.done && t.due != null && t.due < 0;
   return `<div class="row${t.done ? ' done' : ''}">
@@ -136,18 +217,61 @@ function taskRow(t, showA = true) {
 }
 const alertRow = x => `<div class="row"><span class="dot" style="background:${x.c}"></span><div><p><a href="${x.go}">${esc(x.p)}</a></p><small>${esc(x.s)}</small></div>${x.id ? `<button class="x" type="button" data-dismiss="${x.id}" aria-label="Dismiss">×</button>` : '<span></span>'}</div>`;
 const lockIcon = () => '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
-const CATC = { portal: 'var(--lime)', recruiting: 'var(--amber)', deal: 'var(--ink)', contact: 'var(--blue)' };
+const CATC = { portal: 'var(--lime)', recruiting: 'var(--amber)', deal: 'var(--ink)', contact: 'var(--blue)', media: 'var(--coral)' };
 const stamp = at => { const d = new Date(at), t = today(); return d >= t ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : MON[d.getMonth()].toLowerCase() + ' ' + d.getDate(); };
-const logRow = (u, showA = true) => { const a = byId(u.a); return `<div class="logrow"><time>${stamp(u.at)}</time><span class="dot" style="background:${CATC[u.cat] || 'var(--grey)'}"></span><p>${showA && a ? `<a href="#a-${a.id}"><b>${esc(fullName(a))}</b></a> ` : ''}${esc(u.text)}<small>${esc((u.who ? pname(u.who) : 'legacy').toLowerCase())} · ${esc(u.src.toLowerCase())}</small></p></div>`; };
-const logBox = (list, title, showA = true) => `<section class="log"><header><span class="mono"><span class="pulse"></span>${title}</span><span class="mono">${pl(list.length, 'event')}</span></header>${list.map(u => logRow(u, showA)).join('') || '<div class="logrow"><time></time><span></span><p>Nothing logged yet.</p></div>'}</section>`;
-const section = (title, right, body) => `<section class="sec"><div class="sech"><h2>${title}</h2><span class="mono">${right || ''}</span></div>${body}</section>`;
+const logRow = (u, showA = true) => { const a = byId(u.a); return `<div class="logrow"><time>${stamp(u.at)}</time><span class="dot" style="background:${CATC[u.cat] || 'var(--grey)'}"></span><p>${showA && a ? `<a href="#a-${a.id}"><b>${esc(fullName(a))}</b></a> ` : ''}${esc(u.text)}<small>${esc((u.who ? pname(u.who) : 'legacy').toLowerCase())} · ${esc(u.src.toLowerCase())}${u.method ? ' · ' + esc(u.method) : ''}</small></p></div>`; };
 const empty = msg => `<div class="empty">${msg}</div>`;
 const nextWindow = () => KEYDATES.filter(k => k.kind === 'portal_window' && (k.end ?? k.d) != null && (k.end ?? k.d) >= 0).sort((a, b) => a.d - b.d)[0];
+// a panel: titled box used across the dashboard
+const panel = (title, right, body, cls = '') => `<section class="panel ${cls}"><header><h2>${title}</h2><div class="pr">${right || ''}</div></header><div class="pb">${body}</div></section>`;
+const kpi = (label, value, sub, tone, spark) => `<div class="kpi${tone ? ' ' + tone : ''}"><span>${label}</span><b>${value}</b>${sub ? `<small>${sub}</small>` : ''}${spark || ''}</div>`;
+
+/* ---------------- charts (plain HTML and SVG) ---------------- */
+function hbars(rows, opts = {}) {
+  const max = opts.max || Math.max(1, ...rows.map(r => r.value));
+  return `<div class="hbars">${rows.map(r => `<div class="hb"><span class="hl">${r.href ? `<a href="${r.href}">${esc(r.label)}</a>` : esc(r.label)}</span><span class="ht"><i style="width:${Math.max(2, r.value / max * 100)}%;background:${r.color || 'var(--ink)'}"></i></span><span class="hv">${esc(opts.fmt ? opts.fmt(r.value) : r.value)}</span></div>`).join('') || empty('No data yet.')}</div>`;
+}
+function stackbar(parts) {
+  const total = parts.reduce((n, p) => n + p.value, 0) || 1;
+  return `<div class="stackbar">${parts.filter(p => p.value).map(p => `<i style="width:${p.value / total * 100}%;background:${p.color}" title="${esc(p.label)}: ${p.value}"></i>`).join('')}</div>
+  <div class="legend">${parts.map(p => `<span><span class="dot" style="background:${p.color}"></span>${esc(p.label)} <b>${p.value}</b></span>`).join('')}</div>`;
+}
+function cols(items, color = 'var(--lime)') {
+  const max = Math.max(1, ...items.map(i => i.value));
+  return `<div class="cols">${items.map(i => `<div class="cc" title="${esc(i.label)}: ${i.value}"><span class="cv">${i.value || ''}</span><i style="height:${Math.max(2, i.value / max * 100)}%;background:${i.hi ? color : 'rgba(255,255,255,.22)'}"></i><span class="cl">${esc(i.label)}</span></div>`).join('')}</div>`;
+}
+function lineChart(pts, h = 150) {
+  if (pts.length < 2) return empty('Not enough history yet.');
+  const ys = pts.map(p => p.y), min = Math.min(...ys), max = Math.max(...ys), span = max - min || 1, W = 600;
+  const X = i => i / (pts.length - 1) * W, Y = v => h - 14 - (v - min) / span * (h - 34);
+  const line = pts.map((p, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(p.y).toFixed(1)).join(' ');
+  return `<div class="line"><svg viewBox="0 0 ${W} ${h}" preserveAspectRatio="none" aria-hidden="true">
+    <defs><linearGradient id="lg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#c8ff3d" stop-opacity=".28"/><stop offset="1" stop-color="#c8ff3d" stop-opacity="0"/></linearGradient></defs>
+    <path d="${line} L ${W} ${h} L 0 ${h} Z" fill="url(#lg)"/><path d="${line}" fill="none" stroke="#c8ff3d" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+    <div class="lx">${pts.map(p => `<span>${esc(p.x)}</span>`).join('')}</div></div>`;
+}
+function spark(vals) {
+  if (vals.length < 2) return '';
+  const min = Math.min(...vals), max = Math.max(...vals), span = max - min || 1;
+  return `<svg class="spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><path d="${vals.map((v, i) => (i ? 'L' : 'M') + (i / (vals.length - 1) * 100).toFixed(1) + ' ' + (26 - (v - min) / span * 24).toFixed(1)).join(' ')}" fill="none" stroke="#c8ff3d" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function donut(parts, center) {
+  const total = parts.reduce((n, p) => n + p.value, 0); let acc = 0;
+  const R = 42, C = 2 * Math.PI * R;
+  return `<div class="donut"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="${R}" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="10"/>
+    ${total ? parts.filter(p => p.value).map(p => { const len = p.value / total * C, s = `<circle cx="50" cy="50" r="${R}" fill="none" stroke="${p.color}" stroke-width="10" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-acc}" transform="rotate(-90 50 50)"/>`; acc += len; return s; }).join('') : ''}</svg>
+    <div class="dc"><b>${center ?? total}</b></div></div><div class="legend col">${parts.map(p => `<span><span class="dot" style="background:${p.color}"></span>${esc(p.label)} <b>${p.value}</b></span>`).join('')}</div>`;
+}
+const weekly = (list, weeks = 8) => {
+  const t = today(); const out = [];
+  for (let w = weeks - 1; w >= 0; w--) { const end = new Date(t); end.setDate(t.getDate() - w * 7 + 1); const start = new Date(end); start.setDate(end.getDate() - 7);
+    out.push({ label: MON[start.getMonth()].toLowerCase() + ' ' + start.getDate(), value: list.filter(u => { const d = new Date(u.at); return d >= start && d < end; }).length, hi: w === 0 }); }
+  return out;
+};
 
 /* ---------------- next moves: what each athlete needs next ---------------- */
 function moves(a) {
-  const out = [], win = nextWindow(), F = a.first;
-  const p = a.portal;
+  const out = [], win = nextWindow(), F = a.first, p = a.portal;
   if (a.lvl === 'college' && p?.stage === 'considering' && win && win.d >= 0 && win.d <= 45)
     out.push({ c: 'var(--red)', p: 'Decide with ' + F + ' on entering the portal', s: 'window opens ' + fmt(win.d), due: Math.max(0, win.d - 3) });
   if (p?.stage === 'committed' && !p.posted)
@@ -161,8 +285,13 @@ function moves(a) {
     if ((d.s === 'active' || d.s === 'signed') && d.end != null && d.end >= 0 && d.end <= 30) out.push({ c: 'var(--ink)', p: 'Pitch ' + d.b + ' a renewal for ' + F, s: 'deal ends ' + fmt(d.end), due: Math.max(0, d.end - 7) });
     if (d.s === 'negotiating') out.push({ c: 'var(--ink)', p: 'Follow up with ' + d.b + ' on ' + F + '\'s deal', s: 'in negotiation', due: 2 });
   });
-  if (a.lvl === 'college' && ['entered', 'visiting'].includes(p?.stage) && a.schools.length < 2)
-    out.push({ c: 'var(--grey)', p: 'Build ' + F + '\'s school list with ProgramFit', s: a.schools.length + ' schools in play', due: 2 });
+  if (a.lvl === 'college' && ['entered', 'visiting'].includes(p?.stage)) {
+    const top = matches(a).find(m => !m.inPlay && m.total >= 75);
+    if (top) out.push({ c: 'var(--lime)', p: 'Reach out to ' + top.n + ' about ' + F, s: 'top match ' + top.total + ' · ' + top.why.slice(0, 2).join(', '), due: 1 });
+    if (!a.fit.length) out.push({ c: 'var(--grey)', p: 'Run ProgramFit for ' + F, s: 'no fit report yet', due: 2 });
+  }
+  if (a.score && a.score.growth < 0.01 && a.social.length) out.push({ c: 'var(--coral)', p: 'Plan new content for ' + F, s: 'followers flat this month', due: 4 });
+  if (MEDIA.some(m => m.athlete_id === a.id && m.status === 'new')) out.push({ c: 'var(--coral)', p: 'Review new media for ' + F, s: 'uploaded by a partner', due: 0 });
   if (a.lvl === 'hs' && a.schools.filter(x => x.s === 'offer').length >= 3 && !a.schools.some(x => isVisit(x.s)))
     out.push({ c: 'var(--grey)', p: 'Plan visits with ' + F + '\'s family', s: a.schools.filter(x => x.s === 'offer').length + ' offers, no visits', due: 5 });
   if (a.minor && !a.contacts.some(c => /mother|father|guardian|parent/i.test(c.r)))
@@ -171,66 +300,60 @@ function moves(a) {
   return out.filter(m => !open.includes(m.p.toLowerCase())).map(m => ({ ...m, a: a.id }));
 }
 const allMoves = () => A.flatMap(moves).sort((x, y) => x.due - y.due);
-const moveRow = (m, i) => `<div class="move"><span class="dot" style="background:${m.c}"></span><div><p>${esc(m.p)}</p><small>${esc(m.s)} · do by ${esc(rel(m.due).toLowerCase())}</small></div><button class="btn sm" type="button" data-move="${i}">Make task</button></div>`;
 let MOVES = [];
+const moveRow = (m, i) => `<div class="move"><span class="dot" style="background:${m.c}"></span><div><p>${esc(m.p)}</p><small>${esc(m.s)} · do by ${esc(rel(m.due).toLowerCase())}</small></div><button class="btn sm" type="button" data-move="${i}">Make task</button></div>`;
 const movesList = (list, n) => { const base = MOVES.length; MOVES = MOVES.concat(list.slice(0, n)); return list.slice(0, n).map((m, i) => moveRow(m, base + i)).join('') || empty('Nothing to suggest right now.'); };
 
 /* ---------------- views ---------------- */
 function vDesk() {
-  const win = nextWindow(), al = alerts();
-  const college = A.filter(a => a.lvl === 'college');
-  const inPortal = college.filter(a => ['entered', 'visiting'].includes(a.portal?.stage)).length;
-  const deciding = college.filter(a => a.portal?.stage === 'considering').length;
+  const win = nextWindow(), al = alerts(), college = A.filter(a => a.lvl === 'college');
+  const by = k => college.filter(a => (a.portal?.stage || 'considering') === k).length;
+  const inPortal = by('entered') + by('visiting');
   const visits = KEYDATES.filter(k => k.k === 'visit' && k.d != null && k.d >= 0 && k.d <= 7).length;
   const q = A.filter(quiet).length;
-  const myT = TASKS.filter(t => t.who === me.id && !t.done).sort((a, b) => (a.due ?? 999) - (b.due ?? 999));
-  const late = myT.filter(t => t.due != null && t.due < 0).length;
+  const open = TASKS.filter(t => !t.done), late = open.filter(t => t.due != null && t.due < 0).length;
   const live = A.flatMap(a => a.deals).filter(d => (d.s === 'active' || d.s === 'signed') && d.v != null).reduce((n, d) => n + d.v, 0);
+  const pros = PROSPECTS.filter(p => !['signed', 'passed'].includes(p.stage)).length;
+  const reach = A.reduce((n, a) => n + (a.score?.followers || 0), 0);
   const d = today();
   let head = `Morning, <em>${esc(PEOPLE[me.id].name)}.</em>`;
   if (win && win.d > 0) head = `The portal opens <em>in ${pl(win.d, 'day')}.</em>`;
   else if (win && win.end != null) head = `The window closes <em>in ${pl(win.end, 'day')}.</em>`;
-  else if (late) head = `${pl(late, 'task')} ${late === 1 ? 'is' : 'are'} <em>overdue.</em>`;
-  const bits = [deciding ? pl(deciding, 'athlete') + ' still deciding' : '', visits ? pl(visits, 'visit') + ' this week' : '', q ? pl(q, 'athlete') + ' waiting on a check-in' : ''].filter(Boolean);
-  const subline = bits.length ? cap(bits.length > 1 ? bits.slice(0, -1).join(', ') + ' and ' + bits[bits.length - 1] : bits[0]) + '.' : 'Everything is on track.';
   MOVES = [];
   const mv = allMoves();
-  return `<section class="hero">
-    <div>
-      <p class="kicker"><span class="pulse"></span>${WK[d.getDay()].toLowerCase()} · ${MON[d.getMonth()].toLowerCase()} ${d.getDate()} · your desk</p>
-      <h1>${head}</h1>
-      <p class="sub">${esc(subline)}</p>
-      <div class="acts"><button class="btn go" type="button" data-act="quick">Quick update</button><a class="btn" href="#portal">Open the portal board</a></div>
-    </div>
-    <div class="stats">
-      <div class="stat hot"><b>${inPortal}</b><span>in the portal now</span></div>
-      <div class="stat"><b>${visits}</b><span>visits in the next 7 days</span></div>
-      <div class="stat${q ? ' bad' : ''}"><b>${q}</b><span>need a check-in</span></div>
-      ${canMoney() ? `<div class="stat"><b>${live >= 1000 ? '$' + (live / 1000).toFixed(live >= 10000 ? 0 : 1) + 'K' : money(live)}</b><span>live deal value</span></div>` : `<div class="stat${late ? ' bad' : ''}"><b>${late}</b><span>of your tasks overdue</span></div>`}
-    </div>
-  </section>
-  <div class="grid2">
-    <div class="stack">
-      ${section('Suggested moves', mv.length + ' open', movesList(mv, 7))}
-      ${section('Needs attention', al.length ? pl(al.length, 'alert') : '', al.slice(0, 8).map(alertRow).join('') || empty('Nothing needs you right now.'))}
-    </div>
-    <div class="stack">
-      ${logBox(UPDATES.slice(0, 9), 'live log')}
-      ${section('Your tasks', '<a href="#tasks">all tasks →</a>', myT.slice(0, 8).map(t => taskRow(t)).join('') || empty('You\'re all caught up.'))}
-    </div>
+  const people = Object.values(PEOPLE).filter(p => ['admin', 'agent', 'intern'].includes(p.role));
+  const upcoming = KEYDATES.filter(k => k.d != null && k.d >= 0 && k.d <= 7).sort((a, b) => a.d - b.d);
+  return `<div class="pagehead"><div><p class="kicker"><span class="pulse"></span>${WK[d.getDay()].toLowerCase()} · ${MON[d.getMonth()].toLowerCase()} ${d.getDate()} · desk</p><h1>${head}</h1></div>
+    <div class="acts"><button class="btn" type="button" data-act="audible">Ask Audible</button><button class="btn go" type="button" data-act="quick">Quick update</button></div></div>
+  <div class="kpis">
+    ${kpi('in the portal', inPortal, by('considering') + ' still deciding', 'hot')}
+    ${kpi('visits next 7 days', visits, upcoming.filter(k => k.k === 'game').length + ' games this week')}
+    ${kpi('need a check-in', q, 'of ' + A.length + ' athletes', q ? 'bad' : '')}
+    ${kpi('open tasks', open.length, late + ' overdue', late ? 'bad' : '')}
+    ${canMoney() ? kpi('live deal value', money0(live), A.flatMap(a => a.deals).filter(x => x.s === 'negotiating').length + ' in negotiation') : kpi('active prospects', pros, PROSPECTS.filter(p => p.stage === 'meeting').length + ' meetings set')}
+    ${kpi('total social reach', kfmt(reach), A.filter(a => a.score).length + ' athletes tracked')}
+  </div>
+  <div class="dash">
+    ${panel('Portal pipeline', '<a class="mono" href="#portal">board →</a>', stackbar(STAGES.map(s => ({ label: s.t, value: by(s.k), color: s.k === 'considering' ? 'rgba(255,255,255,.28)' : s.c })))
+      + `<div class="mini">${win ? `<span class="mono">window ${win.d > 0 ? 'opens ' + fmt(win.d).toLowerCase() : 'closes ' + fmt(win.end).toLowerCase()}</span>` : '<span class="mono">no window dates yet</span>'}</div>`, 's4')}
+    ${panel('Tasks by person', '<a class="mono" href="#tasks">tasks →</a>', hbars(people.map(p => ({ label: p.name, value: open.filter(t => t.who === p.id).length, color: open.some(t => t.who === p.id && t.due != null && t.due < 0) ? 'var(--red)' : 'var(--ink)' }))), 's4')}
+    ${panel('Updates per week', '<span class="mono">last 8 weeks</span>', cols(weekly(UPDATES)), 's4')}
+    ${panel('Suggested moves', `<span class="mono">${mv.length} open</span>`, movesList(mv, 7), 's7')}
+    ${panel('Live log', '<span class="mono"><span class="pulse"></span>updates</span>', `<div class="logwrap">${UPDATES.slice(0, 9).map(u => logRow(u)).join('') || empty('Nothing logged yet.')}</div>`, 's5 flush')}
+    ${panel('This week', '<a class="mono" href="#calendar">calendar →</a>', upcoming.slice(0, 8).map(k => `<div class="row"><span class="dot" style="background:${KCOL[k.k] || 'var(--grey)'}"></span><div><p>${k.a ? `<a href="#a-${k.a}">${esc(k.t)}</a>` : esc(k.t)}</p><small>${esc(KLABEL[k.k] || k.k)}</small></div><span class="due">${rel(k.d).toLowerCase()}</span></div>`).join('') || empty('Nothing this week.'), 's6')}
+    ${panel('Needs attention', al.length ? `<span class="mono">${pl(al.length, 'alert')}</span>` : '', al.slice(0, 7).map(alertRow).join('') || empty('Nothing needs you right now.'), 's6')}
   </div>`;
 }
 
 function vPortal() {
-  const win = nextWindow();
-  const college = A.filter(a => a.lvl === 'college');
-  let block = `<div class="window"><div class="lab">No portal window dates yet. <a href="#calendar" style="text-decoration:underline">Add the official dates</a> to start the countdown.</div></div>`;
+  const win = nextWindow(), college = A.filter(a => a.lvl === 'college');
+  let block = `<div class="lab">No portal window dates yet. <a href="#calendar" style="text-decoration:underline">Add the official dates</a> to start the countdown.</div>`;
   if (win) {
     const open = win.d <= 0, n = open ? win.end : win.d;
     const pct = open ? Math.max(3, Math.min(100, (-win.d) / Math.max(1, win.end - win.d) * 100)) : Math.max(3, Math.min(100, 100 - win.d / 45 * 100));
-    block = `<div class="window"><b>${n}<small>${n === 1 ? 'day' : 'days'}</small></b><div><div class="lab">${open ? 'left in the window · closes ' + fmt(win.end) : 'until the window opens ' + fmt(win.d) + (win.end != null ? ' · closes ' + fmt(win.end) : '')}</div><div class="bar"><i style="width:${pct}%"></i></div></div></div>`;
+    block = `<b>${n}<small>${n === 1 ? 'day' : 'days'}</small></b><div><div class="lab">${open ? 'left in the window · closes ' + fmt(win.end) : 'until the window opens ' + fmt(win.d) + (win.end != null ? ' · closes ' + fmt(win.end) : '')}</div><div class="bar"><i style="width:${pct}%"></i></div></div>`;
   }
-  const cols = STAGES.map(s => {
+  const cols4 = STAGES.map(s => {
     const list = college.filter(a => (a.portal?.stage || 'considering') === s.k);
     return `<section class="col" data-drop="${s.k}" aria-label="${s.t}">
       <div class="colh"><span><span class="dot${s.k === 'considering' ? ' ring' : ''}" style="background:${s.c}"></span>${s.t}</span><em>${list.length}</em></div>
@@ -245,104 +368,196 @@ function vPortal() {
         return `<a class="card" href="#a-${a.id}" draggable="true" data-drag="${a.id}">
           <div class="nm">${esc(fullName(a))}</div>
           <div class="meta">${esc([a.pos.toLowerCase(), sub.toLowerCase(), a.elig != null ? yrs(a.elig) + ' left' : ''].filter(Boolean).join(' · '))}</div>
-          ${a.schools.length && s.k !== 'committed' ? `<div class="schools">${a.schools.slice(0, 3).map(x => `<span class="tag${isVisit(x.s) ? ' amber' : x.s === 'offer' ? '' : ''}">${esc(x.n)}</span>`).join('')}</div>` : ''}
+          ${a.schools.length && s.k !== 'committed' ? `<div class="schools">${a.schools.slice(0, 3).map(x => `<span class="tag${isVisit(x.s) ? ' amber' : ''}">${esc(x.n)}</span>`).join('')}</div>` : ''}
           <div class="foot">${flag}${ini(a.agent)}</div></a>`;
       }).join('') || '<div class="empty">Drop a player here</div>'}
     </section>`;
   }).join('');
-  MOVES = [];
-  const mv = college.flatMap(moves).sort((x, y) => x.due - y.due);
-  return `<div class="head"><div><p class="kicker">transfer portal · ${college.length} college athletes</p><h1>Portal <em>board.</em></h1></div><button class="btn" type="button" data-act="add-athlete">Add athlete</button></div>
-  ${block}
-  <div class="layout"><div class="board">${cols}</div>
-    <div class="stack">${section('Portal moves', mv.length + ' open', movesList(mv, 6))}${section('Needs attention', '', alerts().filter(x => /portal|commit|visit/i.test(x.p)).slice(0, 5).map(alertRow).join('') || empty('Nothing urgent.'))}</div>
-  </div>`;
+  const rows = college.map(a => { const m = matches(a)[0]; return { a, m, days: a.portal?.entered != null ? -a.portal.entered : null, visits: a.schools.filter(x => isVisit(x.s)).length, offers: a.schools.filter(x => x.s === 'offer').length }; });
+  return `<div class="pagehead"><div><p class="kicker">transfer portal · ${college.length} college athletes</p><h1>Portal <em>board.</em></h1></div><div class="acts"><button class="btn" type="button" data-act="add-athlete">Add athlete</button></div></div>
+  <div class="window">${block}</div>
+  <div class="board">${cols4}</div>
+  ${panel('Portal tracker', '<span class="mono">every college athlete</span>', `<div class="scroll"><table class="stacked"><thead><tr><th>athlete</th><th>stage</th><th>days in</th><th>visits</th><th>offers</th><th>top match</th><th>agent</th></tr></thead><tbody>
+    ${rows.sort((x, y) => STAGES.findIndex(s => s.k === (y.a.portal?.stage || 'considering')) - STAGES.findIndex(s => s.k === (x.a.portal?.stage || 'considering'))).map(r => `<tr class="go" data-go="#a-${r.a.id}"><td><div class="nm">${esc(fullName(r.a))}</div><span class="mono">${esc(r.a.pos.toLowerCase())} · ${esc(r.a.school.toLowerCase())}</span></td><td>${stage(r.a.portal?.stage || 'considering')}</td><td class="mono">${r.days ?? '–'}</td><td class="mono">${r.visits}</td><td class="mono">${r.offers}</td><td>${r.m ? `${esc(r.m.n)} <span class="mono">${r.m.total}</span>` : '<span class="mono">–</span>'}</td><td>${esc(pname(r.a.agent))}</td></tr>`).join('')}
+  </tbody></table></div>`, 'mt')}`;
 }
 
 function vAthletes() {
   const list = A.filter(a => hlevel === 'all' || a.lvl === hlevel);
   const chips = [['all', 'Everyone'], ['college', 'College'], ['hs', 'High school'], ['pro', 'Pro']].map(([k, t]) =>
     `<button class="chip${hlevel === k ? ' on' : ''}" data-lvl="${k}" type="button">${t}</button>`).join('');
-  return `<div class="head"><div><p class="kicker">${pl(A.length, 'athlete')} · ${A.filter(a => a.lvl === 'college').length} college · ${A.filter(a => a.lvl === 'hs').length} high school</p><h1>The <em>roster.</em></h1></div><button class="btn" type="button" data-act="add-athlete">Add athlete</button></div>
-  <div class="chips">${chips}</div>
-  ${list.length ? `<div class="scroll"><table class="stacked"><thead><tr><th>athlete</th><th>level</th><th>school</th><th>status</th><th>last contact</th><th>agent</th></tr></thead><tbody>
+  const sorters = { last: (x, y) => x.last.localeCompare(y.last), social: (x, y) => (y.score?.score ?? -1) - (x.score?.score ?? -1), contact: (x, y) => (x.contact ?? -999) - (y.contact ?? -999), tasks: (x, y) => TASKS.filter(t => !t.done && t.a === y.id).length - TASKS.filter(t => !t.done && t.a === x.id).length };
+  list.sort(sorters[rosterSort] || sorters.last);
+  const th = (k, t) => `<th><button class="sort${rosterSort === k ? ' on' : ''}" data-sort="${k}" type="button">${t}</button></th>`;
+  const lv = l => A.filter(a => a.lvl === l).length;
+  return `<div class="pagehead"><div><p class="kicker">${pl(A.length, 'athlete')} · ${lv('college')} college · ${lv('hs')} high school</p><h1>The <em>roster.</em></h1></div><div class="acts"><button class="btn" type="button" data-act="add-athlete">Add athlete</button></div></div>
+  <div class="dash">
+    ${panel('By level', '', donut([{ label: 'College', value: lv('college'), color: 'var(--lime)' }, { label: 'High school', value: lv('hs'), color: 'var(--amber)' }, { label: 'Pro', value: lv('pro'), color: 'var(--blue)' }]), 's4 dn')}
+    ${panel('Social score', '<span class="mono">top athletes</span>', hbars(A.filter(a => a.score).sort((x, y) => y.score.score - x.score.score).slice(0, 5).map(a => ({ label: fullName(a), href: '#a-' + a.id, value: a.score.score, color: 'var(--lime)' })), { max: 100 }), 's4')}
+    ${panel('Days since contact', '<span class="mono">longest first</span>', hbars(A.filter(a => a.contact != null).sort((x, y) => x.contact - y.contact).slice(0, 5).map(a => ({ label: fullName(a), href: '#a-' + a.id, value: -a.contact, color: quiet(a) ? 'var(--red)' : 'var(--ink)' }))), 's4')}
+  </div>
+  <div class="chips" style="margin-top:22px">${chips}</div>
+  ${list.length ? `<div class="panel"><div class="pb flush scroll"><table class="stacked"><thead><tr>${th('last', 'athlete')}<th>level</th><th>school</th><th>status</th>${th('social', 'social')}${th('contact', 'last contact')}${th('tasks', 'open tasks')}<th>agent</th></tr></thead><tbody>
   ${list.map(a => {
     const top = a.schools.find(x => x.s === 'committed' || x.s === 'signed');
     const offers = a.schools.filter(x => ['offer', 'official_visit', 'unofficial_visit'].includes(x.s)).length;
     const status = a.lvl === 'college' ? stage(a.portal?.stage || 'considering') : top ? st('var(--lime)', 'Committed · ' + top.n) : a.lvl === 'hs' ? st('var(--ink)', pl(offers, 'offer')) : '';
     return `<tr class="go" data-go="#a-${a.id}"><td><div class="nm">${esc(fullName(a))}</div><span class="mono">${esc(a.pos.toLowerCase())}${a.num ? ' · #' + esc(a.num) : ''}</span></td>
       <td>${a.lvl === 'hs' ? 'HS' + (a.cls ? ' · ' + a.cls : '') : a.lvl === 'pro' ? 'Pro' : 'College' + (a.elig != null ? ' · ' + yrs(a.elig) : '')}</td><td>${esc(a.school)}</td><td>${status}</td>
-      <td style="color:${quiet(a) ? 'var(--red)' : 'inherit'}">${contactTxt(a)}</td><td>${esc(pname(a.agent))}</td></tr>`;
-  }).join('')}</tbody></table></div>` : empty('No athletes yet. Add your first one.')}`;
+      <td>${a.score ? `<span class="score">${a.score.score}</span> <span class="mono">${kfmt(a.score.followers)}</span>` : '<span class="mono">–</span>'}</td>
+      <td style="color:${quiet(a) ? 'var(--red)' : 'inherit'}">${contactTxt(a)}</td><td class="mono">${TASKS.filter(t => !t.done && t.a === a.id).length}</td><td>${esc(pname(a.agent))}</td></tr>`;
+  }).join('')}</tbody></table></div></div>` : empty('No athletes yet. Add your first one.')}`;
 }
 
-const schoolTable = a => a.schools.length ? `<div class="scroll"><table><thead><tr><th>school</th><th>stage</th><th>date</th><th>contact</th><th>fit</th></tr></thead><tbody>${a.schools.map(x => `<tr><td>${esc(x.n)}</td><td>${st(RCOL[x.s] || 'var(--grey)', RSTAGE[x.s] || x.s)}</td><td class="mono">${x.d == null ? '' : fmt(x.d).toLowerCase()}</td><td style="color:var(--mute)">${esc(x.coach)}</td><td class="mono">${x.fit ?? ''}</td></tr>`).join('')}</tbody></table></div>` : empty('No schools yet. Run ProgramFit to build a list.');
+const schoolTable = a => a.schools.length ? `<div class="scroll"><table><thead><tr><th>school</th><th>stage</th><th>date</th><th>contact</th><th>fit</th></tr></thead><tbody>${a.schools.map(x => { const f = a.fit.find(y => y.sid === x.sid); return `<tr><td>${esc(x.n)}</td><td>${st(RCOL[x.s] || 'var(--grey)', RSTAGE[x.s] || x.s)}</td><td class="mono">${x.d == null ? '' : fmt(x.d).toLowerCase()}</td><td style="color:var(--mute)">${esc(x.coach)}</td><td class="mono">${f?.overall ?? x.fit ?? ''}</td></tr>`; }).join('')}</tbody></table></div>` : empty('No schools yet.');
 
 function vRecruiting() {
   const hs = A.filter(a => a.lvl === 'hs');
-  const offers = hs.reduce((n, a) => n + a.schools.filter(x => ['offer', 'official_visit', 'unofficial_visit', 'committed', 'signed'].includes(x.s)).length, 0);
-  return `<div class="head"><div><p class="kicker">${pl(hs.length, 'prospect')} · ${pl(offers, 'offer')} between them</p><h1>High school <em>recruiting.</em></h1></div><button class="btn" type="button" data-act="add-athlete">Add prospect</button></div>
-  <div class="stack">${hs.map(a => section(`<a href="#a-${a.id}">${esc(fullName(a))}</a>`, esc([a.pos.toLowerCase(), a.cls ? 'class of ' + a.cls : '', a.school.toLowerCase()].filter(Boolean).join(' · ')), schoolTable(a))).join('') || empty('No high school prospects yet.')}</div>`;
+  const off = a => a.schools.filter(x => ['offer', 'official_visit', 'unofficial_visit', 'committed', 'signed'].includes(x.s)).length;
+  return `<div class="pagehead"><div><p class="kicker">${pl(hs.length, 'prospect')} · ${pl(hs.reduce((n, a) => n + off(a), 0), 'offer')} between them</p><h1>High school <em>recruiting.</em></h1></div><div class="acts"><button class="btn" type="button" data-act="add-athlete">Add prospect</button></div></div>
+  <div class="dash">
+    ${panel('Offers by athlete', '', hbars(hs.map(a => ({ label: fullName(a), href: '#a-' + a.id, value: off(a), color: 'var(--amber)' }))), 's6')}
+    ${panel('Class breakdown', '', donut([...new Set(hs.map(a => a.cls))].sort().map((c, i) => ({ label: 'Class of ' + (c || '?'), value: hs.filter(a => a.cls === c).length, color: ['var(--lime)', 'var(--amber)', 'var(--blue)', 'var(--coral)'][i % 4] }))), 's6 dn')}
+  </div>
+  ${panel('Prospects', '', `<div class="scroll"><table class="stacked"><thead><tr><th>athlete</th><th>class</th><th>offers</th><th>next visit</th><th>status</th><th>best fit</th><th>agent</th></tr></thead><tbody>
+  ${hs.map(a => { const v = a.schools.filter(x => isVisit(x.s) && x.d != null && x.d >= 0).sort((x, y) => x.d - y.d)[0], top = a.schools.find(x => x.s === 'committed' || x.s === 'signed'), f = a.fit[0];
+    return `<tr class="go" data-go="#a-${a.id}"><td><div class="nm">${esc(fullName(a))}</div><span class="mono">${esc(a.pos.toLowerCase())} · ${esc(a.school.toLowerCase())}</span></td><td class="mono">${a.cls || ''}</td><td class="mono">${off(a)}</td><td>${v ? esc(v.n) + ' <span class="mono">' + fmt(v.d).toLowerCase() + '</span>' : '<span class="mono">–</span>'}</td><td>${top ? st('var(--lime)', 'Committed · ' + top.n) : st('var(--ink)', 'Open')}</td><td>${f ? esc(f.n) + ' <span class="mono">' + f.overall + '</span>' : '<span class="mono">–</span>'}</td><td>${esc(pname(a.agent))}</td></tr>`; }).join('') || '<tr><td colspan="7">' + empty('No high school prospects yet.') + '</td></tr>'}
+  </tbody></table></div>`, 'mt')}`;
+}
+
+const PSTAGES = [['new', 'New', 'var(--grey)'], ['contacted', 'Contacted', 'var(--ink)'], ['evaluating', 'Evaluating', 'var(--blue)'], ['meeting', 'Meeting', 'var(--amber)'], ['signed', 'Signed', 'var(--lime)'], ['passed', 'Passed', 'var(--dim)']];
+function vProspects() {
+  const act = PROSPECTS.filter(p => p.stage !== 'passed');
+  const srcs = [...new Set(PROSPECTS.map(p => p.referral_source || 'Other'))];
+  const conv = PROSPECTS.length ? Math.round(PROSPECTS.filter(p => p.stage === 'signed').length / PROSPECTS.length * 100) : 0;
+  const due = PROSPECTS.filter(p => p.next_step_on && !['signed', 'passed'].includes(p.stage) && offset(p.next_step_on) <= 0).length;
+  return `<div class="pagehead"><div><p class="kicker">referrals and leads · ${act.length} in the pipeline</p><h1>Prospect <em>pipeline.</em></h1></div><div class="acts"><button class="btn go" type="button" data-act="add-prospect">Add prospect</button></div></div>
+  <div class="kpis k4">
+    ${kpi('in the pipeline', act.filter(p => p.stage !== 'signed').length, '', 'hot')}
+    ${kpi('meetings set', PROSPECTS.filter(p => p.stage === 'meeting').length, '')}
+    ${kpi('follow-ups due', due, 'today or earlier', due ? 'bad' : '')}
+    ${kpi('signed rate', conv + '%', PROSPECTS.filter(p => p.stage === 'signed').length + ' signed of ' + PROSPECTS.length)}
+  </div>
+  <div class="pboard">${PSTAGES.slice(0, 5).map(([k, t, c]) => { const list = PROSPECTS.filter(p => p.stage === k); return `<section class="col" data-pdrop="${k}"><div class="colh"><span><span class="dot" style="background:${c}"></span>${t}</span><em>${list.length}</em></div>
+    ${list.map(p => `<button class="card pc" type="button" data-prospect="${p.id}" draggable="true" data-pdrag="${p.id}"><div class="nm">${esc(p.first_name + ' ' + p.last_name)}</div><div class="meta">${esc([p.position, p.school].filter(Boolean).join(' · ').toLowerCase())}</div>
+      <div class="foot"><span class="flag">${esc(p.referred_by ? 'via ' + p.referred_by : p.referral_source || '')}</span>${ini(p.owner_id)}</div>
+      ${p.next_step ? `<div class="meta" style="margin-top:8px;color:${p.next_step_on && offset(p.next_step_on) <= 0 ? 'var(--red)' : 'var(--mute)'}">${esc(p.next_step)}${p.next_step_on ? ' · ' + rel(offset(p.next_step_on)).toLowerCase() : ''}</div>` : ''}</button>`).join('') || '<div class="empty">None</div>'}</section>`; }).join('')}</div>
+  <div class="dash mt">
+    ${panel('Where referrals come from', '', hbars(srcs.map(s => ({ label: s, value: PROSPECTS.filter(p => (p.referral_source || 'Other') === s).length, color: 'var(--lime)' }))), 's5')}
+    ${panel('All prospects', '', `<div class="scroll"><table class="stacked"><thead><tr><th>name</th><th>stage</th><th>referred by</th><th>next step</th><th>owner</th></tr></thead><tbody>${PROSPECTS.map(p => `<tr class="go" data-prospect="${p.id}"><td><div class="nm">${esc(p.first_name + ' ' + p.last_name)}</div><span class="mono">${esc([p.position, p.school].filter(Boolean).join(' · ').toLowerCase())}</span></td><td>${st((PSTAGES.find(s => s[0] === p.stage) || [])[2] || 'var(--grey)', cap(p.stage))}</td><td>${esc(p.referred_by || p.referral_source || '')}</td><td>${esc(p.next_step || '')}${p.next_step_on ? ' <span class="mono">' + fmt(offset(p.next_step_on)).toLowerCase() + '</span>' : ''}</td><td>${esc(pname(p.owner_id))}</td></tr>`).join('') || '<tr><td colspan="5">' + empty('No prospects yet.') + '</td></tr>'}</tbody></table></div>`, 's7')}
+  </div>`;
 }
 
 function vDeals() {
   const all = A.flatMap(a => a.deals.map(d => ({ ...d, a })));
-  const live = all.filter(d => d.s === 'active' || d.s === 'signed');
-  const pipe = all.filter(d => d.s === 'negotiating' || d.s === 'lead');
-  const ending = live.filter(d => d.end != null && d.end >= 0 && d.end <= 30);
-  const sum = l => l.reduce((n, d) => n + (d.v || 0), 0);
-  const m = canMoney();
-  return `<div class="head"><div><p class="kicker">${pl(live.length, 'live deal')} · ${pipe.length} in negotiation · ${ending.length} ending in 30 days</p><h1>Deals & <em>business.</em></h1></div>${m ? '<button class="btn" type="button" data-act="add-deal">Add deal</button>' : ''}</div>
-  ${m ? `<div class="stats" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:40px">
-    <div class="stat hot"><b>${money(sum(live))}</b><span>live deal value</span></div>
-    <div class="stat"><b>${money(sum(pipe))}</b><span>in negotiation</span></div>
-    <div class="stat"><b>${ending.length}</b><span>ending in 30 days</span></div>
-    <div class="stat"><b>${new Set(live.map(d => d.a.id)).size}</b><span>athletes with a deal</span></div></div>`
-    : `<div class="lock" style="margin-bottom:20px">${lockIcon()}Deal amounts are hidden for your role. You can still see every brand, stage and end date.</div>`}
-  ${all.length ? `<div class="scroll"><table class="stacked"><thead><tr><th>brand</th><th>athlete</th><th>type</th><th>stage</th><th>ends</th><th>value</th></tr></thead><tbody>
-  ${all.sort((x, y) => (x.end ?? 999) - (y.end ?? 999)).map(d => `<tr class="go" data-go="#a-${d.a.id}"><td><div class="nm">${esc(d.b)}</div></td><td>${esc(fullName(d.a))}</td><td>${esc(d.k)}</td>
-    <td>${st(dealCol(d.s), cap(d.s))}</td>
+  const live = all.filter(d => d.s === 'active' || d.s === 'signed'), pipe = all.filter(d => d.s === 'negotiating' || d.s === 'lead');
+  const ending = live.filter(d => d.end != null && d.end >= 0 && d.end <= 30), sum = l => l.reduce((n, d) => n + (d.v || 0), 0), m = canMoney();
+  const byA = A.map(a => ({ label: fullName(a), href: '#a-' + a.id, value: a.deals.filter(d => d.s === 'active' || d.s === 'signed').reduce((n, d) => n + (d.v || 0), 0), color: 'var(--lime)' })).filter(x => x.value).sort((x, y) => y.value - x.value);
+  return `<div class="pagehead"><div><p class="kicker">${pl(live.length, 'live deal')} · ${pipe.length} in negotiation · ${ending.length} ending in 30 days</p><h1>Deals & <em>business.</em></h1></div><div class="acts">${m ? '<button class="btn" type="button" data-act="add-deal">Add deal</button>' : ''}</div></div>
+  ${m ? `<div class="kpis k4">${kpi('live deal value', money0(sum(live)), pl(live.length, 'deal'), 'hot')}${kpi('in negotiation', money0(sum(pipe)), pl(pipe.length, 'deal'))}${kpi('ending in 30 days', ending.length, ending.map(d => d.b).slice(0, 2).join(', '))}${kpi('athletes with a deal', new Set(live.map(d => d.a.id)).size, 'of ' + A.length)}</div>
+    <div class="dash">${panel('Live value by athlete', '', hbars(byA.slice(0, 6), { fmt: money0 }), 's7')}${panel('Deals by stage', '', donut(['lead', 'negotiating', 'signed', 'active', 'completed'].map(s => ({ label: cap(s), value: all.filter(d => d.s === s).length, color: dealCol(s) })).map((p, i) => i === 0 ? { ...p, color: 'rgba(255,255,255,.28)' } : p)), 's5 dn')}</div>`
+    : `<div class="lock">${lockIcon()}Deal amounts are hidden for your role. You can still see every brand, stage and end date.</div>`}
+  ${panel('All deals', '', all.length ? `<div class="scroll"><table class="stacked"><thead><tr><th>brand</th><th>athlete</th><th>type</th><th>stage</th><th>ends</th><th>value</th></tr></thead><tbody>
+  ${all.sort((x, y) => (x.end ?? 999) - (y.end ?? 999)).map(d => `<tr class="go" data-go="#a-${d.a.id}"><td><div class="nm">${esc(d.b)}</div></td><td>${esc(fullName(d.a))}</td><td>${esc(d.k)}</td><td>${st(dealCol(d.s), cap(d.s))}</td>
     <td class="mono" style="color:${d.end != null && d.end >= 0 && d.end <= 30 && d.s !== 'completed' ? 'var(--amber)' : 'inherit'}">${d.end == null ? '' : fmt(d.end).toLowerCase()}</td>
-    <td>${m && d.v != null ? `<span class="money">${money(d.v)}</span>` : m ? '' : '<span class="mono">hidden</span>'}</td></tr>`).join('')}
-  </tbody></table></div>` : empty('No deals yet.')}`;
+    <td>${m && d.v != null ? `<span class="money">${money(d.v)}</span>` : m ? '' : '<span class="mono">hidden</span>'}</td></tr>`).join('')}</tbody></table></div>` : empty('No deals yet.'), 'mt')}`;
+}
+
+const KSTAT = { draft: 'var(--grey)', sent: 'var(--amber)', signed: 'var(--lime)', expired: 'var(--red)', terminated: 'var(--dim)' };
+const contractTable = (list, showA) => list.length ? `<div class="scroll"><table class="stacked"><thead><tr><th>contract</th>${showA ? '<th>athlete</th>' : ''}<th>type</th><th>status</th><th>term</th><th>value</th><th>e-sign</th><th>file</th></tr></thead><tbody>
+  ${list.map(k => { const a = byId(k.athlete_id), end = offset(k.end_date); return `<tr><td><div class="nm">${esc(k.title)}</div><span class="mono">${esc((k.counterparty || '').toLowerCase())}</span></td>${showA ? `<td>${a ? `<a href="#a-${a.id}">${esc(fullName(a))}</a>` : ''}</td>` : ''}<td>${esc(cap(k.kind))}</td><td>${st(KSTAT[k.status] || 'var(--grey)', cap(k.status))}</td>
+    <td class="mono" style="color:${k.status === 'signed' && end != null && end >= 0 && end <= 45 ? 'var(--amber)' : 'inherit'}">${k.start_date ? fmt(offset(k.start_date)).toLowerCase() : ''}${k.end_date ? ' → ' + fmt(end).toLowerCase() : ''}</td>
+    <td>${k.value_cents != null ? `<span class="money">${money(k.value_cents / 100)}</span>` : '<span class="mono">–</span>'}</td>
+    <td>${k.esign_provider ? `<span class="tag">${esc(k.esign_provider.toLowerCase())}</span>` : `<button class="btn sm" type="button" data-esign="${k.id}">Send to sign</button>`}</td>
+    <td>${k.file_path ? `<button class="btn sm" type="button" data-file="${esc(k.file_path)}">Open</button>` : `<button class="btn sm" type="button" data-kupload="${k.id}">Upload</button>`}</td></tr>`; }).join('')}</tbody></table></div>` : empty('No contracts yet.');
+function vContracts() {
+  if (!canMoney()) return `<div class="pagehead"><div><h1>Contracts.</h1></div></div><div class="lock">${lockIcon()}Contracts are hidden for your role.</div>`;
+  const signed = CONTRACTS.filter(k => k.status === 'signed'), out = CONTRACTS.filter(k => k.status === 'sent');
+  const ending = signed.filter(k => { const e = offset(k.end_date); return e != null && e >= 0 && e <= 45; });
+  return `<div class="pagehead"><div><p class="kicker">agency agreements, NIL and marketing contracts</p><h1>Contract <em>room.</em></h1></div><div class="acts"><button class="btn go" type="button" data-act="add-contract">Add contract</button></div></div>
+  <div class="kpis k4">${kpi('signed', signed.length, money0(signed.reduce((n, k) => n + (k.value_cents || 0) / 100, 0)) + ' in value', 'hot')}${kpi('out for signature', out.length, out.map(k => k.counterparty).slice(0, 2).join(', '))}${kpi('ending in 45 days', ending.length, '', ending.length ? 'bad' : '')}${kpi('drafts', CONTRACTS.filter(k => k.status === 'draft').length, '')}</div>
+  ${panel('All contracts', '<span class="mono">e-signature through DocuSign once it\'s connected</span>', contractTable(CONTRACTS, true))}`;
+}
+
+function vContent() {
+  const pend = MEDIA.filter(m => m.status === 'new');
+  return `<div class="pagehead"><div><p class="kicker">posts, media and partner uploads</p><h1>Content <em>studio.</em></h1></div><div class="acts"><button class="btn go" type="button" data-act="new-post">New post</button></div></div>
+  <div class="kpis k4">${kpi('waiting for review', pend.length, 'partner uploads', pend.length ? 'hot' : '')}${kpi('posts queued', QUEUE.filter(q => q.status !== 'posted').length, QUEUE.filter(q => q.status === 'scheduled').length + ' scheduled')}${kpi('posts this month', A.reduce((n, a) => n + a.posts.filter(p => offset(p.posted_on) >= -30).length, 0), 'across all athletes')}${kpi('total reach', kfmt(A.reduce((n, a) => n + (a.score?.followers || 0), 0)), '')}</div>
+  <div class="dash">
+    ${panel('Post queue', '', queueTable(QUEUE, true), 's7')}
+    ${panel('Top posts this month', '', hbars(A.flatMap(a => a.posts.map(p => ({ ...p, a }))).filter(p => offset(p.posted_on) >= -30).sort((x, y) => ((y.likes || 0) + (y.views || 0) / 20) - ((x.likes || 0) + (x.views || 0) / 20)).slice(0, 6).map(p => ({ label: p.a.first + ' · ' + p.platform, href: '#a-' + p.a.id, value: p.likes || 0, color: 'var(--coral)' })), { fmt: v => kfmt(v) + ' likes' }), 's5')}
+  </div>
+  ${panel('Media library', '<span class="mono">uploads from staff and partners</span>', mediaGrid(MEDIA, true), 'mt')}`;
+}
+const QSTAT = { draft: 'var(--grey)', ready: 'var(--ink)', scheduled: 'var(--amber)', posted: 'var(--lime)' };
+const queueTable = (list, showA) => list.length ? `<div class="scroll"><table><thead><tr><th>post</th>${showA ? '<th>athlete</th>' : ''}<th>where</th><th>when</th><th>status</th><th></th></tr></thead><tbody>${list.map(q => { const a = byId(q.athlete_id); return `<tr><td>${esc((q.caption || '').slice(0, 80))}${q.media_ids?.length ? ' <span class="mono">· ' + pl(q.media_ids.length, 'file') + '</span>' : ''}</td>${showA ? `<td>${a ? `<a href="#a-${a.id}">${esc(fullName(a))}</a>` : ''}</td>` : ''}<td class="mono">${esc((q.platforms || []).join(', '))}</td><td class="mono">${q.scheduled_for ? stamp(q.scheduled_for) : '–'}</td><td>${st(QSTAT[q.status] || 'var(--grey)', cap(q.status))}</td><td>${q.status !== 'posted' ? `<button class="btn sm" type="button" data-posted="${q.id}">Mark posted</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>` : empty('Nothing queued. Start a post from an athlete\'s page or New post.');
+function mediaGrid(list, showA) {
+  if (!list.length) return empty('No media yet. Upload photos or video from an athlete\'s page.');
+  return `<div class="mgrid">${list.map(m => { const a = byId(m.athlete_id), img = /^image\//.test(m.mime_type || ''); return `<figure class="mtile"><div class="mthumb" data-thumb="${esc(m.file_path)}" data-img="${img ? 1 : 0}">${img ? '' : `<span class="mono">${esc((m.mime_type || 'file').split('/')[1] || 'file')}</span>`}</div>
+    <figcaption><b>${esc(m.caption || m.file_name || 'Upload')}</b><span class="mono">${showA && a ? esc(fullName(a).toLowerCase()) + ' · ' : ''}${esc(pname(m.uploaded_by).toLowerCase())} · ${stamp(m.created_at)}</span>
+    <span class="mact">${st(m.status === 'new' ? 'var(--amber)' : m.status === 'approved' ? 'var(--lime)' : m.status === 'rejected' ? 'var(--red)' : 'var(--ink)', cap(m.status))}${m.status === 'new' && isStaff() ? `<button class="btn sm" type="button" data-mstat="approved" data-mid="${m.id}">Approve</button><button class="btn sm" type="button" data-mstat="rejected" data-mid="${m.id}">Reject</button>` : ''}<button class="btn sm" type="button" data-file="${esc(m.file_path)}">Open</button></span></figcaption></figure>`; }).join('')}</div>`;
+}
+async function loadThumbs() {
+  const els = [...document.querySelectorAll('[data-thumb][data-img="1"]')]; if (!els.length) return;
+  const r = await sb.storage.from('athlete-files').createSignedUrls(els.map(e => e.dataset.thumb), 3600);
+  (r.data || []).forEach((x, i) => { if (x.signedUrl) { const im = new Image(); im.alt = ''; im.loading = 'lazy'; im.src = x.signedUrl; els[i].appendChild(im); } });
 }
 
 function vTasks() {
-  const people = Object.values(PEOPLE);
+  const people = Object.values(PEOPLE).filter(p => ['admin', 'agent', 'intern'].includes(p.role));
   const chips = [['mine', 'Mine'], ['all', 'Everyone'], ...people.map(p => [p.id, p.name]), ['done', 'Done']].map(([k, t]) =>
     `<button class="chip${tfilter === k ? ' on' : ''}" data-tf="${esc(k)}" type="button">${esc(t)}</button>`).join('');
   let list = TASKS.filter(t => tfilter === 'done' ? t.done : !t.done);
-  if (tfilter === 'mine') list = list.filter(t => t.who === me.id);
-  else if (PEOPLE[tfilter]) list = list.filter(t => t.who === tfilter);
+  if (tfilter === 'mine') list = list.filter(t => t.who === me.id); else if (PEOPLE[tfilter]) list = list.filter(t => t.who === tfilter);
   const groups = [['Overdue', list.filter(t => !t.done && t.due != null && t.due < 0)], ['Today', list.filter(t => !t.done && t.due === 0)], ['This week', list.filter(t => !t.done && t.due > 0 && t.due <= 7)], ['Later', list.filter(t => !t.done && (t.due == null || t.due > 7))], ['Finished', list.filter(t => t.done)]].filter(g => g[1].length);
   const open = TASKS.filter(t => !t.done), late = open.filter(t => t.due != null && t.due < 0).length;
-  return `<div class="head"><div><p class="kicker">${open.length} open across the team · <span style="color:${late ? 'var(--red)' : 'inherit'}">${late} overdue</span></p><h1>Tasks.</h1></div><button class="btn" type="button" data-act="add-task">New task</button></div>
-  <div class="chips">${chips}</div>
-  <div class="stack">${groups.map(([g, l]) => section(g === 'Overdue' ? '<span style="color:var(--red)">Overdue</span>' : g, l.length, l.sort((a, b) => (a.due ?? 999) - (b.due ?? 999)).map(t => taskRow(t)).join(''))).join('') || empty('No tasks here.')}</div>`;
+  return `<div class="pagehead"><div><p class="kicker">${open.length} open across the team · <span style="color:${late ? 'var(--red)' : 'inherit'}">${late} overdue</span></p><h1>Tasks.</h1></div><div class="acts"><button class="btn go" type="button" data-act="add-task">New task</button></div></div>
+  <div class="dash">${panel('Open by person', '', hbars(people.map(p => ({ label: p.name, value: open.filter(t => t.who === p.id).length, color: open.some(t => t.who === p.id && t.due != null && t.due < 0) ? 'var(--red)' : 'var(--ink)' }))), 's6')}${panel('Due over the next 7 days', '', cols(Array.from({ length: 7 }, (_, i) => ({ label: i === 0 ? 'today' : WK[D(i).getDay()].toLowerCase(), value: open.filter(t => t.due === i).length, hi: i === 0 }))), 's6')}</div>
+  <div class="chips mt">${chips}</div>
+  <div class="dash">${groups.map(([g, l]) => panel(g === 'Overdue' ? '<span style="color:var(--red)">Overdue</span>' : g, `<span class="mono">${l.length}</span>`, l.sort((a, b) => (a.due ?? 999) - (b.due ?? 999)).map(t => taskRow(t)).join(''), 's12')).join('') || empty('No tasks here.')}</div>`;
 }
 
+const KLABEL = { portal: 'portal window', visit: 'college visit', game: 'game', deal: 'deal ends', birthday: 'birthday', meeting: 'meeting', prospect: 'prospect follow-up', other: 'other' };
 function vCalendar() {
-  const ev = KEYDATES.filter(k => k.d != null && k.d >= 0).sort((a, b) => a.d - b.d);
-  const days = [...new Set(ev.map(e => e.d))];
-  return `<div class="head"><div><p class="kicker">portal windows · visits · deal end dates · meetings</p><h1>Key <em>dates.</em></h1></div><button class="btn" type="button" data-act="add-date">Add date</button></div>
-  <p class="mono" style="margin:-12px 0 18px">add the official ncaa portal windows and signing days once they're confirmed.</p>
-  ${days.length ? `<section class="cal">${days.map(d => `<div class="day"><div class="date"><b>${D(d).getDate()}</b><span>${WK[D(d).getDay()].toLowerCase()} · ${MON[D(d).getMonth()].toLowerCase()} · ${d === 0 ? 'today' : 'in ' + pl(d, 'day')}</span></div><div>
-    ${ev.filter(e => e.d === d).map(e => `<div class="ev"><span class="dot" style="background:${KCOL[e.k]}"></span><span>${e.a ? `<a href="#a-${e.a}">${esc(e.t)}</a>` : esc(e.t)}</span></div>`).join('')}
-  </div></div>`).join('')}</section>` : empty('No upcoming dates.')}`;
+  const types = Object.keys(KLABEL);
+  if (!calTypes) calTypes = new Set(types);
+  const base = today(); base.setDate(1); base.setMonth(base.getMonth() + calMonth);
+  const y = base.getFullYear(), m = base.getMonth(), first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate();
+  const ev = KEYDATES.filter(k => k.d != null && calTypes.has(k.k));
+  const cells = [];
+  for (let i = 0; i < first; i++) cells.push('<div class="cd off"></div>');
+  for (let dd = 1; dd <= days; dd++) {
+    const off = Math.round((new Date(y, m, dd) - today()) / 864e5);
+    const list = ev.filter(k => k.d === off || (k.kind === 'portal_window' && k.end != null && off > k.d && off <= k.end));
+    cells.push(`<div class="cd${off === 0 ? ' now' : ''}${off < 0 ? ' past' : ''}"><span class="cn">${dd}</span>${list.slice(0, 3).map(k => `<a class="ce" ${k.a ? `href="#a-${k.a}"` : ''} style="--c:${KCOL[k.k] || 'var(--grey)'}" title="${esc(k.t)}">${esc(k.t)}</a>`).join('')}${list.length > 3 ? `<span class="mono">+${list.length - 3} more</span>` : ''}</div>`);
+  }
+  const up = ev.filter(k => k.d >= 0).sort((a, b) => a.d - b.d).slice(0, 14);
+  return `<div class="pagehead"><div><p class="kicker">games, visits, portal windows, birthdays, deals and follow-ups</p><h1>The <em>calendar.</em></h1></div><div class="acts"><button class="btn go" type="button" data-act="add-date">Add event</button></div></div>
+  <div class="chips">${types.map(t => `<button class="chip${calTypes.has(t) ? ' on' : ''}" data-ctype="${t}" type="button"><span class="dot" style="background:${KCOL[t]};margin-right:6px"></span>${KLABEL[t]}</button>`).join('')}</div>
+  <div class="dash">
+    ${panel(`${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][m]} <em>${y}</em>`, '<button class="btn sm" type="button" data-cal="-1">←</button><button class="btn sm" type="button" data-cal="0">Today</button><button class="btn sm" type="button" data-cal="1">→</button>', `<div class="cal"><div class="cw">${WK.map(w => `<span>${w.toLowerCase()}</span>`).join('')}</div><div class="cg">${cells.join('')}</div></div>`, 's8')}
+    ${panel('Coming up', '', up.map(k => `<div class="row"><span class="dot" style="background:${KCOL[k.k] || 'var(--grey)'}"></span><div><p>${k.a ? `<a href="#a-${k.a}">${esc(k.t)}</a>` : esc(k.t)}</p><small>${esc(KLABEL[k.k] || k.k)} · ${fmt(k.d).toLowerCase()}</small></div><span class="due">${rel(k.d).toLowerCase()}</span></div>`).join('') || empty('Nothing coming up.'), 's4')}
+  </div>
+  ${!canPrivate() ? '<p class="mono mt">birthdays show for people who can see private details.</p>' : ''}`;
 }
 
 function vTeam() {
   const people = Object.values(PEOPLE), ad = isAdmin(), sample = A.some(a => a.sample);
-  return `<div class="head"><div><p class="kicker">${pl(people.length, 'person', 'people')} · new people sign up on the login page and start as interns</p><h1>The <em>team.</em></h1></div>${ad && sample ? '<button class="btn" type="button" data-act="clear-sample">Clear sample data</button>' : ''}</div>
-  <div class="scroll"><table class="stacked"><thead><tr><th>name</th><th>email</th><th>role</th><th>sees deal amounts</th><th>sees private details</th></tr></thead><tbody>
+  const pend = people.filter(p => p.role === 'pending');
+  const roles = ['admin', 'agent', 'intern', 'partner', 'pending'];
+  return `<div class="pagehead"><div><p class="kicker">${pl(people.length, 'person', 'people')} · new sign-ups wait here until an admin approves them</p><h1>The <em>team.</em></h1></div><div class="acts">${ad && sample ? '<button class="btn" type="button" data-act="clear-sample">Clear sample data</button>' : ''}</div></div>
+  ${pend.length ? `<div class="notice">${pl(pend.length, 'person', 'people')} waiting for approval: ${pend.map(p => esc(p.full_name)).join(', ')}. ${ad ? 'Pick a role below to let them in.' : 'An admin can approve them.'}</div>` : ''}
+  ${panel('People and access', '<span class="mono">partners are outside agencies, like photographers. they can only upload media for athletes you assign.</span>', `<div class="scroll"><table class="stacked"><thead><tr><th>name</th><th>email</th><th>role</th><th>deal amounts</th><th>private details</th><th>partner for</th></tr></thead><tbody>
   ${people.map(p => `<tr><td><div class="nm">${esc(p.full_name)}${p.id === me.id ? ' <span class="mono">you</span>' : ''}</div></td><td style="color:var(--mute)">${esc(p.email)}</td>
-    <td>${ad ? `<select data-role="${p.id}" aria-label="Role for ${esc(p.full_name)}">${['admin', 'agent', 'intern'].map(r => `<option value="${r}"${p.role === r ? ' selected' : ''}>${cap(r)}</option>`).join('')}</select>` : cap(p.role)}</td>
-    <td>${ad ? `<input type="checkbox" style="width:18px;height:18px;accent-color:var(--lime)" data-flag="can_view_finances" data-pid="${p.id}" ${p.role === 'admin' || p.can_view_finances ? 'checked' : ''} ${p.role === 'admin' ? 'disabled' : ''} aria-label="Deal amounts">` : (p.role === 'admin' || p.can_view_finances ? 'Yes' : 'No')}</td>
-    <td>${ad ? `<input type="checkbox" style="width:18px;height:18px;accent-color:var(--lime)" data-flag="can_view_private" data-pid="${p.id}" ${p.role === 'admin' || p.can_view_private ? 'checked' : ''} ${p.role === 'admin' ? 'disabled' : ''} aria-label="Private details">` : (p.role === 'admin' || p.can_view_private ? 'Yes' : 'No')}</td></tr>`).join('')}
-  </tbody></table></div>
-  ${!ad ? '<p class="mono">only an admin can change roles and access.</p>' : ''}`;
+    <td>${ad ? `<select data-role="${p.id}" aria-label="Role for ${esc(p.full_name)}">${roles.map(r => `<option value="${r}"${p.role === r ? ' selected' : ''}>${cap(r)}</option>`).join('')}</select>` : cap(p.role)}</td>
+    <td>${['admin', 'agent', 'intern'].includes(p.role) ? (ad ? `<input type="checkbox" class="cb" data-flag="can_view_finances" data-pid="${p.id}" ${p.role === 'admin' || p.can_view_finances ? 'checked' : ''} ${p.role === 'admin' ? 'disabled' : ''} aria-label="Deal amounts">` : (p.role === 'admin' || p.can_view_finances ? 'Yes' : 'No')) : '<span class="mono">–</span>'}</td>
+    <td>${['admin', 'agent', 'intern'].includes(p.role) ? (ad ? `<input type="checkbox" class="cb" data-flag="can_view_private" data-pid="${p.id}" ${p.role === 'admin' || p.can_view_private ? 'checked' : ''} ${p.role === 'admin' ? 'disabled' : ''} aria-label="Private details">` : (p.role === 'admin' || p.can_view_private ? 'Yes' : 'No')) : '<span class="mono">–</span>'}</td>
+    <td>${p.role === 'partner' ? `${PARTNERS.filter(x => x.profile_id === p.id).map(x => esc(byId(x.athlete_id) ? fullName(byId(x.athlete_id)) : '')).join(', ') || '<span class="mono">none</span>'}${ad ? ` <button class="btn sm" type="button" data-assign="${p.id}">Assign</button>` : ''}` : '<span class="mono">–</span>'}</td></tr>`).join('')}
+  </tbody></table></div>`)}
+  ${panel('Assistants and integrations', '', `<div class="kv"><span>Audible (in-app assistant)</span><span>on · answers from your CRM data</span></div><div class="kv"><span>Claude for smarter Audible answers</span><span>needs a Claude API key</span></div><div class="kv"><span>Sprout Social (social stats and posting)</span><span>needs your Sprout account</span></div><div class="kv"><span>DocuSign (e-signatures)</span><span>needs your DocuSign account</span></div><div class="kv"><span>Mr. Malloy's assistant and Claude</span><span>add updates and tasks with add_update and add_task</span></div>`, 'mt')}`;
 }
 
+/* ---------------- athlete 360 ---------------- */
 function journey(a) {
   const n = (cls, label, title, small, c) => `<div class="node ${cls}"><div class="mono"><span class="dot${c === 'ring' ? ' ring' : ''}" style="background:${c === 'ring' ? 'var(--grey)' : c}"></span>${label}</div><b>${esc(title)}</b>${small ? `<small>${esc(small)}</small>` : ''}</div>`;
   const nodes = [];
@@ -363,19 +578,82 @@ function journey(a) {
   }
   return `<div class="flow">${nodes.map((x, i) => (i ? `<span class="wire${/node next/.test(x) ? ' dash' : ''}"></span>` : '') + x).join('')}</div>`;
 }
+const FITLAB = { scheme: 'Scheme fit', depth_need: 'Depth chart need', playing_time: 'Playing time', academics: 'Academics', nil_market: 'NIL market', distance: 'Distance from home' };
+function fitReport(a) {
+  if (!a.fit.length) return empty('No ProgramFit report yet. Add scores with "Add fit" or run ProgramFit.');
+  const keys = Object.keys(FITLAB);
+  return `<div class="scroll"><table class="fit"><thead><tr><th>school</th><th>overall</th>${keys.map(k => `<th>${FITLAB[k].toLowerCase()}</th>`).join('')}</tr></thead><tbody>${a.fit.map(f => `<tr><td><div class="nm">${esc(f.n)}</div></td><td><span class="score${f.overall >= 85 ? ' hi' : ''}">${f.overall ?? '–'}</span></td>${keys.map(k => { const v = f.scores?.[k]; return `<td>${v != null ? `<div class="fbar"><i style="width:${v}%;background:${v >= 85 ? 'var(--lime)' : v >= 70 ? 'var(--ink)' : 'var(--amber)'}"></i></div><span class="mono">${v}</span>` : '<span class="mono">–</span>'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+function matchList(a) {
+  const ms = matches(a).slice(0, 6);
+  if (!ms.length) return empty('Add ProgramFit scores or staff intel on schools to get matches.');
+  return ms.map((m, i) => `<div class="match"><span class="rank">${i + 1}</span><div><p><b>${esc(m.n)}</b> ${m.inPlay ? '<span class="tag">in play</span>' : ''}</p><small>${esc(m.why.join(' · '))}</small>
+    <div class="mbreak"><span style="width:${.55 * m.fit}%;background:var(--lime)" title="ProgramFit"></span><span style="width:${.25 * m.rel}%;background:var(--ink)" title="Staff relationship"></span><span style="width:${.15 * m.need}%;background:var(--amber)" title="Position need"></span><span style="width:${.05 * m.money}%;background:var(--blue)" title="NIL budget"></span></div></div>
+    <span class="mscore">${m.total}</span><span class="macts">${m.inPlay ? '' : `<button class="btn sm" type="button" data-addschool="${m.sid}">Add</button>`}<button class="btn sm" type="button" data-intel="${m.sid}">Intel</button></span></div>`).join('') +
+    `<div class="legend" style="margin-top:12px"><span><span class="dot" style="background:var(--lime)"></span>ProgramFit 55%</span><span><span class="dot" style="background:var(--ink)"></span>staff relationship 25%</span><span><span class="dot" style="background:var(--amber)"></span>position need 15%</span><span><span class="dot" style="background:var(--blue)"></span>NIL budget 5%</span></div>`;
+}
+function socialBlock(a) {
+  const s = a.score;
+  const months = []; const t = today();
+  for (let i = 5; i >= 0; i--) { const d = new Date(t); d.setDate(d.getDate() - i * 30); months.push(d); }
+  const pts = months.map(d => ({ x: MON[d.getMonth()].toLowerCase(), y: a.social.reduce((n, acc) => { const ss = acc.snaps.filter(x => new Date(x.taken_on) <= new Date(d.getTime() + 864e5)); return n + (ss.length ? ss[ss.length - 1].followers : 0); }, 0) }));
+  return `<div class="kpis k4 inner">${kpi('social score', s ? s.score : '–', 'engagement, growth and reach', 'hot')}${kpi('followers', s ? kfmt(s.followers) : '–', a.social.length + ' accounts')}${kpi('30-day growth', s ? (s.growth * 100).toFixed(1) + '%' : '–', '', s && s.growth < 0.01 ? 'bad' : '')}${kpi('engagement', s ? s.eng.toFixed(1) + '%' : '–', 'average rate')}</div>
+  <div class="dash">${panel('Followers', '<span class="mono">all accounts · 6 months</span>', lineChart(pts), 's7')}
+  ${panel('Accounts', '<button class="btn sm" type="button" data-act="add-social">Add</button>', a.social.length ? `<table><thead><tr><th>platform</th><th>handle</th><th>followers</th><th>eng.</th></tr></thead><tbody>${a.social.map(x => `<tr><td>${esc(cap(x.platform))}</td><td class="mono">${esc(x.handle)}</td><td>${kfmt(x.followers)} ${spark(x.snaps.map(y => y.followers))}</td><td class="mono">${x.eng != null ? x.eng + '%' : '–'}</td></tr>`).join('')}</tbody></table>` : empty('No accounts yet.'), 's5')}</div>`;
+}
+function feed(a) {
+  return a.posts.length ? a.posts.slice(0, 8).map(p => `<div class="row"><span class="dot" style="background:var(--coral)"></span><div><p>${esc(p.caption || '(no caption)')}</p><small>${esc(p.platform)} · ${fmt(offset(p.posted_on)).toLowerCase()}${p.likes != null ? ' · ' + kfmt(p.likes) + ' likes' : ''}${p.comments != null ? ' · ' + kfmt(p.comments) + ' comments' : ''}${p.views != null ? ' · ' + kfmt(p.views) + ' views' : ''}</small></div><span></span></div>`).join('') : empty('No posts logged yet.');
+}
+function contactHistory(a) {
+  const list = UPDATES.filter(u => u.a === a.id && u.cat === 'contact');
+  const last30 = list.filter(u => u.h <= 720).length;
+  const gaps = list.slice(0, -1).map((u, i) => (new Date(u.at) - new Date(list[i + 1].at)) / 864e5);
+  const avg = gaps.length ? Math.round(gaps.reduce((x, y) => x + y, 0) / gaps.length) : null;
+  const meth = [...new Set(list.map(u => u.method || 'other'))];
+  return `<div class="kpis k4 inner">${kpi('last contact', contactTxt(a), 'goal: every ' + a.every + ' days', quiet(a) ? 'bad' : 'hot')}${kpi('contacts in 30 days', last30, '')}${kpi('average gap', avg != null ? avg + 'd' : '–', 'between contacts')}${kpi('total logged', list.length, meth.join(', '))}</div>
+  <div class="dash">${panel('Contact history', '<button class="btn sm go" type="button" data-act="log-contact">Log contact</button>', list.length ? `<div class="timeline">${list.map(u => `<div class="tl"><span class="tlm">${esc(u.method || 'note')}</span><div><p>${esc(u.text)}</p><small>${esc(pname(u.who).toLowerCase())} · ${stamp(u.at)}</small></div></div>`).join('')}</div>` : empty('No contacts logged yet.'), 's8')}
+  ${panel('By method', '', hbars(meth.map(mm => ({ label: cap(mm), value: list.filter(u => (u.method || 'other') === mm).length, color: 'var(--blue)' }))), 's4')}</div>`;
+}
 
 async function vAthlete(a) {
-  const m = canMoney();
-  const tasks = TASKS.filter(t => t.a === a.id && !t.done);
-  const ups = UPDATES.filter(u => u.a === a.id);
+  const m = canMoney(), tasks = TASKS.filter(t => t.a === a.id && !t.done), ups = UPDATES.filter(u => u.a === a.id);
   let priv = null;
-  if (canPrivate()) { const r = await sb.from('athlete_private').select('*').eq('athlete_id', a.id).maybeSingle(); priv = r.data || {}; }
+  if (canPrivate() && ptab === 'overview') { const r = await sb.from('athlete_private').select('*').eq('athlete_id', a.id).maybeSingle(); priv = r.data || {}; }
   const pv = priv ? [['Date of birth', priv.date_of_birth], ['Phone', priv.phone], ['Email', priv.email], ['Address', priv.home_address], ['Guardian', priv.guardian_name], ['Guardian phone', priv.guardian_phone], ['GPA', priv.gpa]].filter(x => x[1]) : [];
   const s = a.lvl === 'college' ? stageOf(a.portal?.stage || 'considering') : null;
+  const topM = matches(a)[0];
+  const kcs = CONTRACTS.filter(k => k.athlete_id === a.id), med = MEDIA.filter(x => x.athlete_id === a.id), q = QUEUE.filter(x => x.athlete_id === a.id);
   MOVES = [];
+  const tabs = [['overview', 'Overview'], ['fit', 'Recruiting & fit'], ['social', 'Social & content'], ['contracts', 'Contracts & deals'], ['contact', 'Contact history']];
+  let body = '';
+  if (ptab === 'fit') body = `<div class="dash">
+      ${panel('Recommended schools', '<span class="mono">ProgramFit + staff intel</span>', matchList(a), 's7')}
+      ${panel(a.lvl === 'hs' ? 'Offers & visits' : 'Schools in play', '<button class="btn sm" type="button" data-act="add-school">Add school</button>', schoolTable(a), 's5')}
+      ${panel('ProgramFit report', '<button class="btn sm" type="button" data-act="add-fit">Add fit</button>', fitReport(a), 's12')}</div>`;
+  else if (ptab === 'social') body = socialBlock(a) + `<div class="dash mt">
+      ${panel('Feed', '<button class="btn sm" type="button" data-act="add-post-log">Log post</button>', feed(a), 's5')}
+      ${panel('Post queue', '<button class="btn sm go" type="button" data-act="new-post-a">New post</button>', queueTable(q, false), 's7')}
+      ${panel('Media', '<button class="btn sm" type="button" data-act="upload-media">Upload</button>', mediaGrid(med, false), 's12')}</div>`;
+  else if (ptab === 'contracts') body = `<div class="dash">
+      ${m ? panel('Contracts', '<button class="btn sm go" type="button" data-act="add-contract-a">Add contract</button>', contractTable(kcs, false), 's12') : panel('Contracts', '', `<div class="lock">${lockIcon()}Contracts are hidden for your role.</div>`, 's12')}
+      ${panel('Deals & business', m ? '<button class="btn sm" type="button" data-act="add-deal-a">Add deal</button>' : '', (a.deals.length ? `<div class="scroll"><table><thead><tr><th>brand</th><th>type</th><th>stage</th><th>ends</th><th>value</th></tr></thead><tbody>${a.deals.map(d => `<tr><td><div class="nm">${esc(d.b)}</div></td><td>${esc(d.k)}</td><td>${st(dealCol(d.s), cap(d.s))}</td><td class="mono">${d.end == null ? '' : fmt(d.end).toLowerCase()}</td><td>${m && d.v != null ? `<span class="money">${money(d.v)}</span>` : m ? '' : '<span class="mono">hidden</span>'}</td></tr>`).join('')}</tbody></table></div>` : empty('No deals yet.')) + (!m && a.deals.length ? `<div class="lock">${lockIcon()}Amounts are hidden for your role.</div>` : ''), 's12')}</div>`;
+  else if (ptab === 'contact') body = contactHistory(a);
+  else body = `<div class="kpis k4 inner">
+      ${kpi('top match', topM ? esc(topM.n) : '–', topM ? 'score ' + topM.total : 'no data yet', 'hot')}
+      ${kpi('social score', a.score ? a.score.score : '–', a.score ? kfmt(a.score.followers) + ' followers' : 'no accounts')}
+      ${kpi(s ? 'days in portal' : 'offers', s ? (a.portal?.entered != null ? -a.portal.entered : '–') : a.schools.filter(x => x.s === 'offer').length, s ? s.t.toLowerCase() : '')}
+      ${kpi('last contact', contactTxt(a), 'every ' + a.every + ' days', quiet(a) ? 'bad' : '')}</div>
+    <div class="dash">
+      ${panel(a.lvl === 'hs' ? 'Recruiting <em>journey</em>' : 'Portal <em>journey</em>', s ? `<label class="mono" for="move">move to</label><select id="move" class="sm">${STAGES.map(x => `<option value="${x.k}"${x.k === s.k ? ' selected' : ''}>${x.t}</option>`).join('')}</select>${s.k === 'committed' ? ` <label class="st mono"><input type="checkbox" id="posted" class="cb" ${a.portal?.posted ? 'checked' : ''}> announced</label>` : ''}` : '', journey(a), 's12')}
+      ${panel('Next <em>moves</em>', '', movesList(moves(a), 7), 's7')}
+      ${panel('Activity', '<span class="mono"><span class="pulse"></span>live</span>', `<div class="logwrap">${ups.slice(0, 8).map(u => logRow(u, false)).join('') || empty('Nothing logged yet.')}</div>`, 's5 flush')}
+      ${panel('Open tasks', `<span class="mono">${tasks.length}</span>`, tasks.map(t => taskRow(t, false)).join('') || empty('Nothing open.'), 's4')}
+      ${panel('Contacts', '<button class="btn sm" type="button" data-act="add-contact">Add</button>', a.contacts.map(c => `<div class="kv"><span>${esc(c.n)} <span class="mono">· ${esc(c.r.toLowerCase())}</span></span><span>${esc(c.p)}</span></div>`).join('') || empty('No contacts yet.'), 's4')}
+      ${panel('Private details', priv ? '<button class="btn sm" type="button" data-act="edit-private">Edit</button>' : '', priv ? (pv.map(([k, v]) => `<div class="kv"><span>${k}</span><span>${esc(v)}</span></div>`).join('') || empty('Nothing saved yet.')) : `<div class="lock">${lockIcon()}Hidden for your role.</div>`, 's4')}
+    </div>`;
   return `<a class="back" href="${a.lvl === 'hs' ? '#recruiting' : '#portal'}">← ${a.lvl === 'hs' ? 'recruiting' : 'portal board'}</a>
   <section class="ahead">${a.num ? `<span class="num" aria-hidden="true">${esc(a.num)}</span>` : ''}
-    <div><p class="kicker">${esc([a.lvl === 'hs' ? 'high school' : a.lvl, a.pos.toLowerCase(), a.num ? '#' + a.num : ''].filter(Boolean).join(' · '))}${a.minor ? ' · <span style="color:var(--amber)">minor</span>' : ''}</p>
+    <div><p class="kicker">athlete 360 · ${esc([a.lvl === 'hs' ? 'high school' : a.lvl, a.pos.toLowerCase(), a.num ? '#' + a.num : ''].filter(Boolean).join(' · '))}${a.minor ? ' · <span style="color:var(--amber)">minor</span>' : ''}${a.sample ? ' · sample' : ''}</p>
       <h1>${esc(a.first)} <em>${esc(a.last)}</em></h1>
       <div class="facts">
         <div>${a.lvl === 'hs' ? 'high school' : 'school'}<b>${esc(a.school) || '–'}</b></div>
@@ -383,75 +661,128 @@ async function vAthlete(a) {
         ${a.ht ? `<div>size<b>${esc(a.ht)}${a.wt ? ', ' + a.wt : ''}</b></div>` : ''}
         ${a.home ? `<div>hometown<b>${esc(a.home)}</b></div>` : ''}
         <div>agent<b>${esc(pname(a.agent))}</b></div>
-        <div>last contact<b style="color:${quiet(a) ? 'var(--red)' : 'inherit'}">${contactTxt(a)}</b></div>
         ${s ? `<div>portal<b>${stage(s.k)}</b></div>` : ''}
       </div></div>
-    <div class="acts"><button class="btn go" type="button" data-act="add-update">Add update</button><button class="btn" type="button" data-act="log-contact">Log a check-in</button><button class="btn" type="button" data-act="add-task-a">Add task</button><button class="btn" type="button" data-act="edit-athlete">Edit</button></div>
+    <div class="acts"><button class="btn go" type="button" data-act="add-update">Add update</button><button class="btn" type="button" data-act="log-contact">Log contact</button><button class="btn" type="button" data-act="add-task-a">Add task</button><button class="btn" type="button" data-act="audible-a">Ask Audible</button><button class="btn" type="button" data-act="edit-athlete">Edit</button></div>
   </section>
-  ${section(a.lvl === 'hs' ? 'Recruiting <em>journey</em>' : 'Portal <em>journey</em>', s ? `<label for="move">move to </label><select id="move" style="min-height:32px;padding:2px 8px;font-size:13px">${STAGES.map(x => `<option value="${x.k}"${x.k === s.k ? ' selected' : ''}>${x.t}</option>`).join('')}</select>${s.k === 'committed' ? ` <label class="st" style="margin-left:10px;font-size:13px"><input type="checkbox" id="posted" ${a.portal?.posted ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--lime)"> announced</label>` : ''}` : '', journey(a))}
-  <div class="grid2" style="margin-top:36px">
-    <div class="stack">
-      ${section('Next <em>moves</em>', '', movesList(moves(a), 8))}
-      ${section(a.lvl === 'hs' ? 'Offers & visits' : 'Schools in play', '<button class="btn sm" type="button" data-act="add-school">Add school</button>', schoolTable(a))}
-      ${section('Deals & business', m ? '<button class="btn sm" type="button" data-act="add-deal-a">Add deal</button>' : a.deals.length,
-        (a.deals.length ? `<div class="scroll"><table><thead><tr><th>brand</th><th>type</th><th>stage</th><th>ends</th><th>value</th></tr></thead><tbody>${a.deals.map(d => `<tr><td><div class="nm">${esc(d.b)}</div></td><td>${esc(d.k)}</td><td>${st(dealCol(d.s), cap(d.s))}</td><td class="mono">${d.end == null ? '' : fmt(d.end).toLowerCase()}</td><td>${m && d.v != null ? `<span class="money">${money(d.v)}</span>` : m ? '' : '<span class="mono">hidden</span>'}</td></tr>`).join('')}</tbody></table></div>` : empty('No deals yet.')) + (!m && a.deals.length ? `<div class="lock">${lockIcon()}Amounts are hidden for your role.</div>` : ''))}
-    </div>
-    <div class="stack">
-      ${logBox(ups.slice(0, 12), 'activity · ' + a.first.toLowerCase(), false)}
-      ${section('Open tasks', tasks.length, tasks.map(t => taskRow(t, false)).join('') || empty('Nothing open.'))}
-      ${section('Contacts', '<button class="btn sm" type="button" data-act="add-contact">Add</button>', a.contacts.map(c => `<div class="kv"><span>${esc(c.n)} <span class="mono">· ${esc(c.r.toLowerCase())}</span></span><span>${esc(c.p)}</span></div>`).join('') || empty('No contacts yet.'))}
-      ${section('Private details', priv ? '<button class="btn sm" type="button" data-act="edit-private">Edit</button>' : '', priv ? (pv.map(([k, v]) => `<div class="kv"><span>${k}</span><span>${esc(v)}</span></div>`).join('') || empty('Nothing saved yet.')) : `<div class="lock">${lockIcon()}Hidden for your role.</div>`)}
-      ${a.sample ? '<p class="mono" style="margin:0">sample athlete · an admin can clear sample data on the team page</p>' : ''}
-    </div>
-  </div>`;
+  <div class="tabs" role="tablist">${tabs.map(([k, t]) => `<button type="button" role="tab" class="${ptab === k ? 'on' : ''}" data-tab="${k}" aria-selected="${ptab === k}">${t}${k === 'contracts' && m && kcs.length ? `<i>${kcs.length}</i>` : k === 'social' && med.filter(x => x.status === 'new').length ? `<i>${med.filter(x => x.status === 'new').length}</i>` : ''}</button>`).join('')}</div>
+  ${body}`;
 }
 
+/* ---------------- partner and pending screens ---------------- */
+function vPartner() {
+  const mine = PARTNERS.filter(x => x.profile_id === me.id).map(x => A.find(a => a.id === x.athlete_id)).filter(Boolean);
+  return `<div class="pagehead"><div><p class="kicker">partner upload portal</p><h1>Hi, <em>${esc(me.full_name.split(' ')[0])}.</em></h1><p class="sub">Upload photos and video for the athletes Legacy has assigned to you. The team reviews each upload.</p></div></div>
+  <div class="dash">${mine.map(a => panel(esc(fullName(a)), `<button class="btn sm go" type="button" data-pupload="${a.id}">Upload</button>`, mediaGrid(MEDIA.filter(m => m.athlete_id === a.id), false), 's6')).join('') || empty('No athletes assigned yet. Legacy will assign you once they\'re ready.')}</div>`;
+}
+function pendingView() {
+  root.innerHTML = `<div class="login"><section class="brand"><a class="logo" href="#">${MARK}<b>Legacy</b><span>crm</span></a><div><p class="kicker"><span class="pulse"></span>account created</p><h1>Almost <em>in.</em></h1><p>Your account is waiting for an admin at Legacy to approve it. Ask Mr. Malloy or Avy to set your role on the Team page, then refresh.</p></div><span></span></section>
+  <form onsubmit="return false"><h2>${esc(me.full_name)}</h2><p class="mono">${esc(me.email || '')}</p><button class="btn" type="button" id="refreshme">Check again</button><button class="link" type="button" id="signout2">Sign out</button></form></div>`;
+  $('refreshme').onclick = () => start(session);
+  $('signout2').onclick = () => sb.auth.signOut();
+}
+
+/* ---------------- Audible: the in-app assistant ---------------- */
+let CHAT = [];
+function audibleAnswer(raw) {
+  const q = raw.toLowerCase().trim(), out = [];
+  const a = A.find(x => q.includes(x.first.toLowerCase()) || q.includes(x.last.toLowerCase()));
+  const link = x => `<a href="#a-${x.id}">${esc(fullName(x))}</a>`;
+  if (/^(help|what can you do|\?)$/.test(q)) return 'I read everything in the CRM. Try: <b>brief me</b>, <b>who needs a check-in</b>, <b>best schools for Marcus</b>, <b>tell me about Jalen</b>, <b>what\'s overdue</b>, <b>deals ending</b>, <b>prospects</b>, <b>what\'s this week</b>, or start with <b>log</b> to file a quick update.';
+  if (/^log |^note |^update /.test(q)) { setTimeout(() => { $('audible').classList.remove('open'); openLog(raw.replace(/^(log|note|update)\s+/i, '')); readNote(); }, 50); return 'Opening a quick update with that note so you can check it before it files.'; }
+  if (a && /(school|match|fit|where|best)/.test(q)) {
+    const ms = matches(a).slice(0, 3);
+    return ms.length ? `Best fits for ${link(a)}:<ol>${ms.map(m => `<li><b>${esc(m.n)}</b> · ${m.total} <span class="mono">${esc(m.why.slice(0, 3).join(', '))}</span></li>`).join('')}</ol>${ms[0].hasFit ? '' : 'Some of these have no ProgramFit scores yet, so they lean on staff intel.'}` : `I don't have ProgramFit scores or staff intel for ${link(a)}'s options yet.`;
+  }
+  if (a && /(contact|talk|call|last)/.test(q)) { const c = UPDATES.filter(u => u.a === a.id && u.cat === 'contact'); return `Last contact with ${link(a)} was ${contactTxt(a).toLowerCase()}${c[0] ? `: "${esc(c[0].text)}" (${esc(c[0].method || 'note')})` : ''}. ${quiet(a) ? 'That\'s past the ' + a.every + '-day goal, so a check-in is due.' : 'That\'s within the ' + a.every + '-day goal.'}`; }
+  if (a && /(social|follow|instagram|tiktok|post)/.test(q)) return a.score ? `${link(a)} has ${kfmt(a.score.followers)} followers, a social score of ${a.score.score}, ${(a.score.growth * 100).toFixed(1)}% growth this month and ${a.score.eng.toFixed(1)}% engagement.` : `No social accounts are tracked for ${link(a)} yet.`;
+  if (a && /(contract|deal|money|nil)/.test(q)) { if (!canMoney()) return 'Deal and contract details are hidden for your role.'; const k = CONTRACTS.filter(x => x.athlete_id === a.id); return `${link(a)} has ${pl(a.deals.length, 'deal')} and ${pl(k.length, 'contract')}${k.length ? ': ' + k.map(x => esc(x.title) + ' (' + x.status + ')').join(', ') : ''}.`; }
+  if (a) {
+    const mv = moves(a).slice(0, 3), s = a.portal?.stage;
+    return `<b>${link(a)}</b> · ${esc(a.pos)} at ${esc(a.school)}${s ? ', portal: ' + stageOf(s).t.toLowerCase() : ''}${a.portal?.committed ? ' to ' + esc(a.portal.committed) : ''}. Last contact ${contactTxt(a).toLowerCase()}.${mv.length ? '<br>Next moves:<ul>' + mv.map(m => `<li>${esc(m.p)} <span class="mono">${esc(rel(m.due).toLowerCase())}</span></li>`).join('') + '</ul>' : ' Nothing urgent.'}`;
+  }
+  if (/check.?in|contact|haven.?t talked|quiet/.test(q)) { const l = A.filter(quiet); return l.length ? `${pl(l.length, 'athlete')} need a check-in: ${l.map(x => link(x) + ' <span class="mono">' + contactTxt(x).toLowerCase() + '</span>').join(', ')}.` : 'Everyone has been contacted recently.'; }
+  if (/overdue|late|behind/.test(q)) { const l = TASKS.filter(t => !t.done && t.due != null && t.due < 0); return l.length ? `${pl(l.length, 'task')} overdue:<ul>${l.map(t => `<li>${esc(t.t)} <span class="mono">${esc(pname(t.who).toLowerCase())} · ${fmt(t.due).toLowerCase()}</span></li>`).join('')}</ul>` : 'Nothing is overdue.'; }
+  if (/my task|to.?do|what do i/.test(q)) { const l = TASKS.filter(t => !t.done && t.who === me.id).sort((x, y) => (x.due ?? 999) - (y.due ?? 999)); return l.length ? `You have ${pl(l.length, 'open task')}:<ul>${l.slice(0, 6).map(t => `<li>${esc(t.t)} <span class="mono">${rel(t.due).toLowerCase()}</span></li>`).join('')}</ul>` : 'Your list is clear.'; }
+  if (/deal|renew|money|contract/.test(q)) { if (!canMoney()) return 'Deal details are hidden for your role.'; const l = A.flatMap(x => x.deals.filter(d => (d.s === 'active' || d.s === 'signed') && d.end != null && d.end >= 0 && d.end <= 30).map(d => ({ d, x }))); return l.length ? `Deals ending in the next 30 days:<ul>${l.map(({ d, x }) => `<li>${esc(d.b)} · ${link(x)} <span class="mono">${fmt(d.end).toLowerCase()}</span></li>`).join('')}</ul>` : 'No deals end in the next 30 days.'; }
+  if (/prospect|referral|lead/.test(q)) { const l = PROSPECTS.filter(p => !['signed', 'passed'].includes(p.stage)); return `${pl(l.length, 'prospect')} in the pipeline: ${PSTAGES.slice(0, 4).map(([k, t]) => l.filter(p => p.stage === k).length + ' ' + t.toLowerCase()).join(', ')}. ${l.filter(p => p.next_step_on && offset(p.next_step_on) <= 0).map(p => esc(p.first_name + ' ' + p.last_name) + ' needs: ' + esc(p.next_step)).join('. ')}`; }
+  if (/week|calendar|coming|schedule|game|visit/.test(q)) { const l = KEYDATES.filter(k => k.d != null && k.d >= 0 && k.d <= 7).sort((x, y) => x.d - y.d); return l.length ? `This week:<ul>${l.map(k => `<li>${esc(k.t)} <span class="mono">${rel(k.d).toLowerCase()}</span></li>`).join('')}</ul>` : 'Nothing on the calendar this week.'; }
+  if (/portal|window/.test(q)) { const w = nextWindow(), c = A.filter(x => x.lvl === 'college'); return `${w ? (w.d > 0 ? 'The window opens in ' + pl(w.d, 'day') + '. ' : 'The window is open for ' + pl(w.end, 'more day') + '. ') : 'No window dates are set yet. '}${STAGES.map(s => c.filter(x => (x.portal?.stage || 'considering') === s.k).length + ' ' + s.t.toLowerCase()).join(', ')}.`; }
+  if (/brief|morning|today|summary|what.?s up|update me/.test(q) || !q) {
+    const w = nextWindow(), late = TASKS.filter(t => !t.done && t.due != null && t.due < 0).length, mv = allMoves().slice(0, 3);
+    return `${w && w.d > 0 ? 'Portal opens in ' + pl(w.d, 'day') + '. ' : ''}${late ? pl(late, 'task') + ' overdue. ' : ''}${A.filter(quiet).length} athletes need a check-in. ${KEYDATES.filter(k => k.d === 0).length ? KEYDATES.filter(k => k.d === 0).map(k => esc(k.t)).join(', ') + ' today. ' : ''}<br>Top moves:<ul>${mv.map(m => `<li>${esc(m.p)}</li>`).join('')}</ul>`;
+  }
+  return 'I couldn\'t match that to anything in the CRM yet. Try <b>help</b> to see what I can answer, or name an athlete.';
+}
+function drawChat() {
+  $('chatlog').innerHTML = CHAT.map(m => `<div class="msg ${m.who}">${m.who === 'bot' ? m.html : esc(m.text)}</div>`).join('') || `<div class="msg bot">I'm <b>Audible</b>, your play-caller. Ask about any athlete, school match, deal, prospect or what's due. I answer from what's in the CRM.</div>`;
+  $('chatlog').scrollTop = 1e6;
+}
+function ask(text) { if (!text.trim()) return; CHAT.push({ who: 'me', text }); CHAT.push({ who: 'bot', html: audibleAnswer(text) }); drawChat(); }
+function openAudible(prefill) { $('audible').classList.add('open'); drawChat(); const i = $('chatin'); i.value = prefill || ''; i.focus(); }
+
 /* ---------------- shell + router ---------------- */
-const NAV = [['desk', 'Desk'], ['portal', 'Portal'], ['athletes', 'Roster'], ['recruiting', 'Recruiting'], ['deals', 'Deals'], ['tasks', 'Tasks'], ['calendar', 'Dates'], ['team', 'Team']];
+const NAV = [['Overview', [['desk', 'Desk'], ['calendar', 'Calendar'], ['tasks', 'Tasks']]], ['Athletes', [['portal', 'Transfer portal'], ['athletes', 'Roster'], ['recruiting', 'Recruiting'], ['prospects', 'Prospects']]], ['Business', [['deals', 'Deals'], ['contracts', 'Contracts'], ['content', 'Content']]], ['Admin', [['team', 'Team']]]];
+const ROUTES = NAV.flatMap(g => g[1].map(x => x[0]));
 const MARK = '<svg width="26" height="26" viewBox="0 0 30 30" aria-hidden="true"><path d="M4 3h7v17h12l-3 7H4z" fill="#fff"/><path d="M15 3h11l-4 9h-7z" fill="#c8ff3d"/></svg>';
 function shell() {
-  root.innerHTML = `<header class="top">
-    <a class="logo" href="#desk" aria-label="Legacy Sports Advisors">${MARK}<b>Legacy</b><span>crm</span></a>
-    <nav id="nav"></nav>
+  const partner = me.role === 'partner';
+  root.innerHTML = `<div class="app${partner ? ' solo' : ''}">
+  ${partner ? '' : `<aside class="side"><a class="logo" href="#desk" aria-label="Legacy Sports Advisors">${MARK}<b>Legacy</b><span>crm</span></a><nav id="nav"></nav>
+    <button class="aud" type="button" data-act="audible"><span class="pulse"></span><span><b>Audible</b><small>ask anything</small></span></button></aside>`}
+  <div class="mainwrap">
+  <header class="top">
+    ${partner ? `<a class="logo" href="#">${MARK}<b>Legacy</b><span>partners</span></a>` : `<div class="search">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+      <input id="q" type="search" placeholder="Search athletes, schools, brands, prospects" autocomplete="off" aria-label="Search">
+      <div class="results" id="results"></div></div>`}
     <div class="right">
-      <span class="live" title="Alerts refresh every hour"><span class="pulse"></span>${/[?&]demo/.test(location.search) ? 'demo · fake data' : 'alerts live'}</span>
-      <div class="search">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
-        <input id="q" type="search" placeholder="Search athletes, schools, brands" autocomplete="off" aria-label="Search">
-        <div class="results" id="results"></div>
-      </div>
-      <button class="btn go" id="openlog" type="button"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Quick update</span></button>
-      <button class="avatar-btn" id="avatar" type="button" aria-label="Account">${esc(PEOPLE[me.id].ini)}</button>
+      ${partner ? '' : `<span class="live" title="Alerts refresh every hour"><span class="pulse"></span>${/[?&]demo/.test(location.search) ? 'demo · fake data' : 'alerts live'}</span>
+      <button class="btn go" id="openlog" type="button"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Quick update</span></button>`}
+      <button class="avatar-btn" id="avatar" type="button" aria-label="Account">${esc((me.full_name || '?').split(/\s+/).map(x => x[0]).slice(0, 2).join('').toUpperCase())}</button>
     </div>
     <div class="menu" id="menu"><div class="who"><b>${esc(me.full_name)}</b><span class="mono">${esc(me.role)} · ${esc(me.email || '')}</span></div><button type="button" id="signout">Sign out</button></div>
   </header>
-  <main class="view" id="view"></main>`;
+  <main class="view" id="view"></main></div></div>
+  <aside class="drawer" id="audible" aria-label="Audible assistant"><header><div><b>Audible</b><span class="mono">your play-caller</span></div><button class="x" type="button" id="closeaud" aria-label="Close">×</button></header>
+    <div class="chatlog" id="chatlog"></div>
+    <div class="sugg">${['Brief me', 'Who needs a check-in?', 'What\'s overdue?', 'What\'s this week?', 'Prospects'].map(s => `<button class="chip" type="button" data-ask="${esc(s)}">${esc(s)}</button>`).join('')}</div>
+    <form id="chatform"><input id="chatin" placeholder="Ask Audible…" autocomplete="off" aria-label="Ask Audible"><button class="btn go" type="submit">Ask</button></form></aside>`;
   $('signout').onclick = async () => { await sb.auth.signOut(); };
-  $('openlog').onclick = () => openLog('');
   $('avatar').onclick = e => { e.stopPropagation(); $('menu').classList.toggle('open'); };
-  const q = $('q'), res = $('results');
-  q.oninput = () => {
-    const s = q.value.trim().toLowerCase();
-    if (!s) { res.style.display = 'none'; return; }
-    const hits = A.filter(a => (fullName(a) + ' ' + a.school + ' ' + a.pos + ' ' + a.schools.map(x => x.n).join(' ') + ' ' + a.deals.map(d => d.b).join(' ')).toLowerCase().includes(s)).slice(0, 6);
-    res.innerHTML = hits.map(a => `<a href="#a-${a.id}"><b>${esc(fullName(a))}</b><span>${esc(a.pos.toLowerCase())} · ${esc(a.school.toLowerCase())}</span></a>`).join('') || '<div class="empty" style="padding:12px 14px">No matches</div>';
-    res.style.display = 'block';
-  };
-  res.onclick = () => { res.style.display = 'none'; q.value = ''; };
+  $('closeaud').onclick = () => $('audible').classList.remove('open');
+  $('chatform').onsubmit = e => { e.preventDefault(); const v = $('chatin').value; $('chatin').value = ''; ask(v); };
+  $('audible').addEventListener('click', e => { const b = e.target.closest('[data-ask]'); if (b) ask(b.dataset.ask); if (e.target.closest('a[href^="#"]')) $('audible').classList.remove('open'); });
+  if (!partner) {
+    $('openlog').onclick = () => openLog('');
+    document.querySelector('.side').addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) ACTIONS[b.dataset.act]?.(); });
+    const q = $('q'), res = $('results');
+    q.oninput = () => {
+      const s = q.value.trim().toLowerCase();
+      if (!s) { res.style.display = 'none'; return; }
+      const hits = A.filter(a => (fullName(a) + ' ' + a.school + ' ' + a.pos + ' ' + a.schools.map(x => x.n).join(' ') + ' ' + a.deals.map(d => d.b).join(' ')).toLowerCase().includes(s)).slice(0, 6);
+      const ph = PROSPECTS.filter(p => (p.first_name + ' ' + p.last_name + ' ' + (p.school || '')).toLowerCase().includes(s)).slice(0, 3);
+      res.innerHTML = hits.map(a => `<a href="#a-${a.id}"><b>${esc(fullName(a))}</b><span>${esc(a.pos.toLowerCase())} · ${esc(a.school.toLowerCase())}</span></a>`).join('') + ph.map(p => `<a href="#prospects"><b>${esc(p.first_name + ' ' + p.last_name)}</b><span>prospect · ${esc((p.school || '').toLowerCase())}</span></a>`).join('') || '<div class="empty" style="padding:12px 14px">No matches</div>';
+      res.style.display = 'block';
+    };
+    res.onclick = () => { res.style.display = 'none'; q.value = ''; };
+  }
   bindView($('view'));
 }
-let renderSeq = 0;
+let renderSeq = 0, lastAth = null;
 async function render() {
   if (!me) return;
   if (!$('view')) shell();
+  if (me.role === 'partner') { $('view').innerHTML = vPartner(); loadThumbs(); return; }
   const h = (location.hash || '#desk').slice(1);
   const a = h.startsWith('a-') ? byId(h.slice(2)) : null;
-  const route = a ? (a.lvl === 'hs' ? 'recruiting' : a.lvl === 'pro' ? 'athletes' : 'portal') : (NAV.some(n => n[0] === h) ? h : 'desk');
-  const badge = { portal: A.filter(x => x.lvl === 'college' && ['entered', 'visiting'].includes(x.portal?.stage)).length, tasks: TASKS.filter(t => t.who === me.id && !t.done).length };
-  $('nav').innerHTML = NAV.map(([k, t]) => `<a href="#${k}" class="${k === route ? 'on' : ''}">${t}${badge[k] ? `<i>${badge[k]}</i>` : ''}</a>`).join('');
+  if (a && a.id !== lastAth) { ptab = 'overview'; lastAth = a.id; }
+  const route = a ? (a.lvl === 'hs' ? 'recruiting' : a.lvl === 'pro' ? 'athletes' : 'portal') : (ROUTES.includes(h) ? h : 'desk');
+  const badge = { portal: A.filter(x => x.lvl === 'college' && ['entered', 'visiting'].includes(x.portal?.stage)).length, tasks: TASKS.filter(t => t.who === me.id && !t.done).length, prospects: PROSPECTS.filter(p => p.next_step_on && !['signed', 'passed'].includes(p.stage) && offset(p.next_step_on) <= 0).length, content: MEDIA.filter(m => m.status === 'new').length, team: Object.values(PEOPLE).filter(p => p.role === 'pending').length };
+  $('nav').innerHTML = NAV.map(([g, items]) => `<div class="ng"><span class="mono">${g.toLowerCase()}</span>${items.filter(([k]) => k !== 'contracts' || canMoney()).map(([k, t]) => `<a href="#${k}" class="${k === route ? 'on' : ''}">${t}${badge[k] ? `<i>${badge[k]}</i>` : ''}</a>`).join('')}</div>`).join('');
   const seq = ++renderSeq;
-  const html = a ? await vAthlete(a) : ({ desk: vDesk, portal: vPortal, athletes: vAthletes, recruiting: vRecruiting, deals: vDeals, tasks: vTasks, calendar: vCalendar, team: vTeam })[route]();
-  if (seq === renderSeq) $('view').innerHTML = html;
+  const html = a ? await vAthlete(a) : ({ desk: vDesk, portal: vPortal, athletes: vAthletes, recruiting: vRecruiting, prospects: vProspects, deals: vDeals, contracts: vContracts, content: vContent, tasks: vTasks, calendar: vCalendar, team: vTeam })[route]();
+  if (seq === renderSeq) { $('view').innerHTML = html; loadThumbs(); }
 }
 const current = () => { const h = location.hash.slice(1); return h.startsWith('a-') ? byId(h.slice(2)) : null; };
 
@@ -635,32 +966,227 @@ async function movePortal(a, stage) {
   else await run(sb.from('portal_entries').insert({ athlete_id: a.id, ...patch }), a.first + ' moved to ' + stageOf(stage).t);
 }
 
+/* ---------------- v3 actions: assistant, contacts, fit, social, media, contracts, prospects ---------------- */
+function pickFile(accept) {
+  return new Promise(res => {
+    const i = document.createElement('input'); i.type = 'file'; i.accept = accept || '';
+    i.onchange = () => res(i.files[0] || null); i.click();
+  });
+}
+const safeName = n => n.replace(/[^\w.\-]+/g, '_').slice(-80);
+async function uploadMedia(a, isPartner) {
+  const file = await pickFile('image/*,video/*'); if (!file) return;
+  if (file.size > 50 * 1024 * 1024) { toast('That file is over 50 MB.'); return; }
+  openForm('Upload for ' + a.first, [{ id: 'cap', label: 'Caption or note (optional)', wide: true, value: file.name.replace(/\.[^.]+$/, '') }], async v => {
+    const path = 'media/' + a.id + '/' + Date.now() + '-' + safeName(file.name);
+    throwIf(await sb.storage.from('athlete-files').upload(path, file, { contentType: file.type }));
+    throwIf(await sb.from('media').insert({ athlete_id: a.id, uploaded_by: me.id, file_path: path, file_name: file.name, mime_type: file.type, caption: v.cap || null, status: isPartner ? 'new' : 'approved' }));
+    await refresh(isPartner ? 'Uploaded. The Legacy team will review it.' : 'Uploaded');
+  }, 'Upload');
+}
+async function openFile(path) {
+  const r = await sb.storage.from('athlete-files').createSignedUrl(path, 600);
+  if (r.error) { fail(r.error, 'Couldn\'t open the file'); return; }
+  window.open(r.data.signedUrl, '_blank', 'noopener');
+}
+function contractForm(athleteId) {
+  openForm('Add a contract', [
+    { id: 'athlete', label: 'Athlete', type: 'select', value: athleteId || '', options: A.map(a => [a.id, fullName(a)]) },
+    { id: 'title', label: 'Title', req: true, wide: true },
+    { id: 'kind', label: 'Type', type: 'select', value: 'nil', options: [['agency', 'Agency agreement'], ['nil', 'NIL'], ['marketing', 'Marketing'], ['endorsement', 'Endorsement'], ['other', 'Other']] },
+    { id: 'party', label: 'Other party' },
+    { id: 'status', label: 'Status', type: 'select', value: 'draft', options: [['draft', 'Draft'], ['sent', 'Out for signature'], ['signed', 'Signed'], ['expired', 'Expired'], ['terminated', 'Terminated']] },
+    { id: 'value', label: 'Value ($)', type: 'number' },
+    { id: 'start', label: 'Start date', type: 'date' }, { id: 'end', label: 'End date', type: 'date' },
+    { id: 'file', label: 'Attach the contract file now', type: 'checkbox' },
+    { id: 'notes', label: 'Notes', type: 'textarea' }
+  ], async v => {
+    if (!v.athlete) throw new Error('Pick an athlete.');
+    const made = throwIf(await sb.from('contracts').insert({ athlete_id: v.athlete, title: v.title, kind: v.kind, counterparty: v.party || null, status: v.status, value_cents: v.value ? Math.round(parseFloat(v.value) * 100) : null, start_date: v.start || null, end_date: v.end || null, signed_on: v.status === 'signed' ? iso(today()) : null, notes: v.notes || null, created_by: me.id }).select('id').single());
+    if (v.file) { $('formdlg').close(); await refresh(); await uploadContract(made.id); return false; }
+    await refresh('Contract added');
+  });
+}
+async function uploadContract(id) {
+  const k = CONTRACTS.find(x => x.id === id); if (!k) return;
+  const file = await pickFile('.pdf,.doc,.docx,image/*'); if (!file) return;
+  const path = 'contracts/' + k.athlete_id + '/' + Date.now() + '-' + safeName(file.name);
+  const up = await sb.storage.from('athlete-files').upload(path, file, { contentType: file.type });
+  if (up.error) { fail(up.error, 'Upload failed'); return; }
+  await run(sb.from('contracts').update({ file_path: path }).eq('id', id), 'Contract file attached');
+}
+function postForm(athleteId) {
+  const med = MEDIA.filter(m => m.athlete_id === athleteId && m.status !== 'rejected');
+  openForm('New post', [
+    { id: 'athlete', label: 'Athlete', type: 'select', value: athleteId || '', options: A.map(a => [a.id, fullName(a)]) },
+    { id: 'cap', label: 'Caption', type: 'textarea', req: true },
+    { id: 'ig', label: 'Instagram', type: 'checkbox', value: true }, { id: 'tt', label: 'TikTok', type: 'checkbox' }, { id: 'x', label: 'X', type: 'checkbox' },
+    { id: 'when', label: 'Post on (optional)', type: 'datetime-local' },
+    ...(med.length ? [{ id: 'media', label: 'Use media', type: 'select', options: [['', 'No media'], ...med.map(m => [m.id, m.caption || m.file_name || 'Upload'])] }] : [])
+  ], async v => {
+    if (!v.athlete) throw new Error('Pick an athlete.');
+    const platforms = [v.ig && 'instagram', v.tt && 'tiktok', v.x && 'x'].filter(Boolean);
+    if (!platforms.length) throw new Error('Pick at least one platform.');
+    throwIf(await sb.from('content_queue').insert({ athlete_id: v.athlete, caption: v.cap, platforms, media_ids: v.media ? [v.media] : [], scheduled_for: v.when ? new Date(v.when).toISOString() : null, status: v.when ? 'scheduled' : 'ready', created_by: me.id }));
+    await refresh('Post queued. Mark it posted once it\'s live.');
+  }, 'Queue post');
+}
+function prospectForm(p) {
+  openForm(p ? p.first_name + ' ' + p.last_name : 'Add a prospect', [
+    { id: 'first', label: 'First name', req: true, value: p?.first_name }, { id: 'last', label: 'Last name', req: true, value: p?.last_name },
+    { id: 'pos', label: 'Position', value: p?.position, list: ['QB', 'RB', 'WR', 'TE', 'OL', 'DL', 'EDGE', 'LB', 'CB', 'S', 'ATH', 'K', 'P'] },
+    { id: 'school', label: 'School', value: p?.school, list: SCHOOLS.map(s => s.name) },
+    { id: 'level', label: 'Level', type: 'select', value: p?.level || 'college', options: [['college', 'College'], ['high_school', 'High school'], ['pro', 'Pro']] },
+    { id: 'grad', label: 'Class year', type: 'number', value: p?.grad_year },
+    { id: 'by', label: 'Referred by', value: p?.referred_by },
+    { id: 'src', label: 'Source', value: p?.referral_source, list: ['Coach', 'Current client', 'Parent', 'Trainer', 'Social media', 'Event', 'Other'] },
+    { id: 'stage', label: 'Stage', type: 'select', value: p?.stage || 'new', options: PSTAGES.map(s => [s[0], s[1]]) },
+    { id: 'owner', label: 'Owner', type: 'select', value: p?.owner_id ?? me.id, options: peopleOpts() },
+    { id: 'next', label: 'Next step', value: p?.next_step }, { id: 'nexton', label: 'Next step date', type: 'date', value: p?.next_step_on },
+    { id: 'film', label: 'Film link', type: 'url', wide: true, value: p?.film_url },
+    { id: 'notes', label: 'Notes', type: 'textarea', value: p?.notes },
+    ...(p && !p.converted_athlete_id ? [{ id: 'convert', label: 'Signed: add them to the roster as an athlete', type: 'checkbox' }] : [])
+  ], async v => {
+    const row = { first_name: v.first, last_name: v.last, position: v.pos || null, school: v.school || null, level: v.level, grad_year: intOrNull(v.grad), referred_by: v.by || null, referral_source: v.src || null, stage: v.convert ? 'signed' : v.stage, owner_id: v.owner || null, next_step: v.next || null, next_step_on: v.nexton || null, film_url: v.film || null, notes: v.notes || null };
+    let id = p?.id;
+    if (p) throwIf(await sb.from('prospects').update(row).eq('id', p.id));
+    else id = throwIf(await sb.from('prospects').insert(row).select('id').single()).id;
+    if (v.convert) {
+      const kind = v.level === 'high_school' ? 'high_school' : v.level === 'pro' ? 'pro' : 'college';
+      const made = throwIf(await sb.from('athletes').insert({ first_name: v.first, last_name: v.last, level: v.level, position: v.pos || null, current_school_id: await schoolId(v.school, kind), grad_year: intOrNull(v.grad), primary_agent_id: v.owner || me.id, film_url: v.film || null, last_contacted_at: new Date().toISOString() }).select('id').single());
+      if (v.level === 'college') throwIf(await sb.from('portal_entries').insert({ athlete_id: made.id, stage: 'considering' }));
+      throwIf(await sb.from('prospects').update({ converted_athlete_id: made.id }).eq('id', id));
+      await refresh(v.first + ' is on the roster'); location.hash = 'a-' + made.id; return;
+    }
+    await refresh(p ? 'Saved' : 'Prospect added');
+  });
+}
+function intelForm(sid) {
+  const i = INTEL.find(x => x.school_id === sid) || {}, s = SCHOOLS.find(x => x.id === sid);
+  openForm('Staff intel · ' + (s?.name || 'School'), [
+    { id: 'rel', label: 'Our relationship (1 to 5)', type: 'select', value: i.relationship ?? '', options: [['', 'Not set'], ['1', '1 · none'], ['2', '2 · light'], ['3', '3 · working'], ['4', '4 · strong'], ['5', '5 · very close']] },
+    { id: 'nil', label: 'NIL budget', type: 'select', value: i.nil_budget ?? '', options: [['', 'Unknown'], ['low', 'Low'], ['mid', 'Mid'], ['high', 'High']] },
+    { id: 'needs', label: 'Positions they need (comma separated)', wide: true, value: (i.position_needs || []).join(', ') },
+    { id: 'staff', label: 'Staff contact', wide: true, value: i.staff_contact },
+    { id: 'notes', label: 'What we know', type: 'textarea', value: i.notes }
+  ], async v => {
+    throwIf(await sb.from('school_intel').upsert({ school_id: sid, relationship: intOrNull(v.rel), nil_budget: v.nil || null, position_needs: v.needs ? v.needs.split(',').map(x => x.trim().toUpperCase()).filter(Boolean) : [], staff_contact: v.staff || null, notes: v.notes || null, updated_by: me.id, updated_at: new Date().toISOString() }, { onConflict: 'school_id' }));
+    await refresh('Intel saved');
+  });
+}
+function assignForm(pid) {
+  const cur = PARTNERS.filter(x => x.profile_id === pid).map(x => x.athlete_id);
+  openForm('Assign athletes to ' + (PEOPLE[pid]?.full_name || 'partner'), A.map(a => ({ id: 'a' + a.id.replace(/-/g, ''), label: fullName(a), type: 'checkbox', value: cur.includes(a.id) })), async v => {
+    for (const a of A) {
+      const on = v['a' + a.id.replace(/-/g, '')], was = cur.includes(a.id);
+      if (on && !was) throwIf(await sb.from('athlete_partners').insert({ athlete_id: a.id, profile_id: pid }));
+      if (!on && was) throwIf(await sb.from('athlete_partners').delete().eq('athlete_id', a.id).eq('profile_id', pid));
+    }
+    await refresh('Assignments saved');
+  });
+}
+Object.assign(ACTIONS, {
+  'audible': () => openAudible(''),
+  'audible-a': () => { const a = current(); openAudible(); if (a) ask('Tell me about ' + fullName(a)); },
+  'log-contact': () => {
+    const a = current(); if (!a) return;
+    openForm('Log contact with ' + a.first, [
+      { id: 'method', label: 'How', type: 'select', value: 'call', options: [['call', 'Call'], ['text', 'Text'], ['email', 'Email'], ['in_person', 'In person'], ['video', 'Video call'], ['dm', 'Social DM']] },
+      { id: 'with', label: 'With', value: a.first, list: [a.first, ...a.contacts.map(c => c.n)] },
+      { id: 'body', label: 'What did you talk about?', type: 'textarea', req: true }
+    ], async v => {
+      throwIf(await sb.from('updates').insert({ athlete_id: a.id, author_id: me.id, source: 'manual', category: 'contact', contact_method: v.method, body: (v.with && v.with !== a.first ? 'With ' + v.with + ': ' : '') + v.body }));
+      await refresh('Contact logged');
+    });
+  },
+  'add-fit': () => {
+    const a = current(); if (!a) return;
+    openForm('ProgramFit scores for ' + a.first, [
+      { id: 'school', label: 'School', req: true, wide: true, list: SCHOOLS.filter(s => s.kind === 'college').map(s => s.name) },
+      ...Object.entries(FITLAB).map(([k, t]) => ({ id: k, label: t + ' (0 to 100)', type: 'number' })),
+      { id: 'notes', label: 'Notes', type: 'textarea' }
+    ], async v => {
+      const sid = await schoolId(v.school, 'college'), scores = {};
+      Object.keys(FITLAB).forEach(k => { if (v[k] !== '') scores[k] = Math.max(0, Math.min(100, parseInt(v[k], 10))); });
+      const vals = Object.values(scores); if (!vals.length) throw new Error('Add at least one score.');
+      const overall = Math.round(vals.reduce((x, y) => x + y, 0) / vals.length);
+      throwIf(await sb.from('program_fit').upsert({ athlete_id: a.id, school_id: sid, overall, scores, notes: v.notes || null }, { onConflict: 'athlete_id,school_id' }));
+      await refresh('Fit saved · overall ' + overall);
+    });
+  },
+  'add-social': () => {
+    const a = current(); if (!a) return;
+    openForm('Add a social account for ' + a.first, [
+      { id: 'platform', label: 'Platform', type: 'select', value: 'instagram', options: [['instagram', 'Instagram'], ['tiktok', 'TikTok'], ['x', 'X'], ['youtube', 'YouTube'], ['other', 'Other']] },
+      { id: 'handle', label: 'Handle', req: true }, { id: 'followers', label: 'Followers today', type: 'number', req: true }, { id: 'eng', label: 'Engagement rate %', type: 'number', step: '0.1' }
+    ], async v => {
+      const acc = throwIf(await sb.from('social_accounts').upsert({ athlete_id: a.id, platform: v.platform, handle: v.handle.replace(/^@?/, '@') }, { onConflict: 'athlete_id,platform' }).select('id').single());
+      throwIf(await sb.from('social_snapshots').upsert({ account_id: acc.id, taken_on: iso(today()), followers: parseInt(v.followers, 10), engagement_rate: v.eng ? parseFloat(v.eng) : null }, { onConflict: 'account_id,taken_on' }));
+      await refresh('Account saved');
+    });
+  },
+  'add-post-log': () => {
+    const a = current(); if (!a) return;
+    openForm('Log a post for ' + a.first, [
+      { id: 'platform', label: 'Platform', type: 'select', value: 'instagram', options: [['instagram', 'Instagram'], ['tiktok', 'TikTok'], ['x', 'X'], ['youtube', 'YouTube']] },
+      { id: 'on', label: 'Posted on', type: 'date', value: iso(today()) }, { id: 'cap', label: 'Caption', type: 'textarea' },
+      { id: 'likes', label: 'Likes', type: 'number' }, { id: 'comments', label: 'Comments', type: 'number' }, { id: 'views', label: 'Views', type: 'number' }, { id: 'url', label: 'Link', type: 'url' }
+    ], async v => {
+      throwIf(await sb.from('social_posts').insert({ athlete_id: a.id, platform: v.platform, posted_on: v.on || iso(today()), caption: v.cap || null, likes: intOrNull(v.likes), comments: intOrNull(v.comments), views: intOrNull(v.views), url: v.url || null }));
+      await refresh('Post logged');
+    });
+  },
+  'new-post': () => postForm(null),
+  'new-post-a': () => postForm(current()?.id),
+  'upload-media': () => { const a = current(); if (a) uploadMedia(a, false); },
+  'add-contract': () => contractForm(null),
+  'add-contract-a': () => contractForm(current()?.id),
+  'add-prospect': () => prospectForm(null)
+});
+
 function bindView(view) {
   view.addEventListener('click', e => {
-    const lv = e.target.closest('[data-lvl]'); if (lv) { hlevel = lv.dataset.lvl; render(); return; }
-    const tf = e.target.closest('[data-tf]'); if (tf) { tfilter = tf.dataset.tf; render(); return; }
-    const act = e.target.closest('[data-act]'); if (act) { ACTIONS[act.dataset.act]?.(); return; }
-    const mv = e.target.closest('[data-move]'); if (mv) { const m = MOVES[+mv.dataset.move]; if (m) { mv.disabled = true; const a = byId(m.a); run(sb.from('tasks').insert({ title: m.p, athlete_id: m.a, assigned_to: a?.agent || me.id, created_by: me.id, due_date: iso(D(m.due)), source: 'system' }), 'Task added for ' + pname(a?.agent || me.id)); } return; }
-    const dis = e.target.closest('[data-dismiss]'); if (dis) { run(sb.from('alerts').update({ dismissed_at: new Date().toISOString() }).eq('id', dis.dataset.dismiss), 'Dismissed'); return; }
-    const row = e.target.closest('tr[data-go]'); if (row) location.hash = row.dataset.go;
+    const g = s => e.target.closest(s);
+    let el;
+    if ((el = g('[data-lvl]'))) { hlevel = el.dataset.lvl; render(); return; }
+    if ((el = g('[data-tf]'))) { tfilter = el.dataset.tf; render(); return; }
+    if ((el = g('[data-tab]'))) { ptab = el.dataset.tab; render(); return; }
+    if ((el = g('[data-sort]'))) { rosterSort = el.dataset.sort; render(); return; }
+    if ((el = g('[data-cal]'))) { calMonth = +el.dataset.cal === 0 ? 0 : calMonth + +el.dataset.cal; render(); return; }
+    if ((el = g('[data-ctype]'))) { const t = el.dataset.ctype; calTypes.has(t) ? calTypes.delete(t) : calTypes.add(t); render(); return; }
+    if ((el = g('[data-act]'))) { ACTIONS[el.dataset.act]?.(); return; }
+    if ((el = g('[data-prospect]'))) { prospectForm(PROSPECTS.find(p => p.id === el.dataset.prospect)); return; }
+    if ((el = g('[data-addschool]'))) { const a = current(); if (a) { el.disabled = true; run(sb.from('recruiting').upsert({ athlete_id: a.id, school_id: el.dataset.addschool, stage: 'interest' }, { onConflict: 'athlete_id,school_id' }), 'Added to ' + a.first + '\'s schools'); } return; }
+    if ((el = g('[data-intel]'))) { intelForm(el.dataset.intel); return; }
+    if ((el = g('[data-esign]'))) { openForm('Send for e-signature', [{ id: 'info', label: 'E-signature needs a DocuSign (or Dropbox Sign) account connected to the CRM. Until then, send the PDF from your email and mark it "Out for signature" here.', type: 'checkbox', wide: true }], async v => { if (v.info) throwIf(await sb.from('contracts').update({ status: 'sent' }).eq('id', el.dataset.esign)); await refresh(v.info ? 'Marked out for signature' : ''); }, 'Mark out for signature'); return; }
+    if ((el = g('[data-file]'))) { openFile(el.dataset.file); return; }
+    if ((el = g('[data-kupload]'))) { uploadContract(el.dataset.kupload); return; }
+    if ((el = g('[data-mstat]'))) { run(sb.from('media').update({ status: el.dataset.mstat }).eq('id', el.dataset.mid), el.dataset.mstat === 'approved' ? 'Approved' : 'Rejected'); return; }
+    if ((el = g('[data-posted]'))) { run(sb.from('content_queue').update({ status: 'posted' }).eq('id', el.dataset.posted), 'Marked posted'); return; }
+    if ((el = g('[data-assign]'))) { assignForm(el.dataset.assign); return; }
+    if ((el = g('[data-pupload]'))) { const a = A.find(x => x.id === el.dataset.pupload); if (a) uploadMedia(a, true); return; }
+    if ((el = g('[data-move]'))) { const m = MOVES[+el.dataset.move]; if (m) { el.disabled = true; const a = byId(m.a); run(sb.from('tasks').insert({ title: m.p, athlete_id: m.a, assigned_to: a?.agent || me.id, created_by: me.id, due_date: iso(D(m.due)), source: 'system' }), 'Task added for ' + pname(a?.agent || me.id)); } return; }
+    if ((el = g('[data-dismiss]'))) { run(sb.from('alerts').update({ dismissed_at: new Date().toISOString() }).eq('id', el.dataset.dismiss), 'Dismissed'); return; }
+    if ((el = g('tr[data-go]'))) location.hash = el.dataset.go;
   });
   view.addEventListener('change', e => {
     const t = e.target;
     if (t.dataset.task) { const done = t.checked; run(sb.from('tasks').update({ stage: done ? 'done' : 'todo' }).eq('id', t.dataset.task), done ? 'Marked done' : 'Reopened'); }
     else if (t.id === 'move') movePortal(current(), t.value);
-    else if (t.id === 'posted') { const a = current(); run(sb.from('portal_entries').update({ announcement_posted: t.checked }).eq('id', a.portal.id), t.checked ? 'Marked as posted' : 'Marked as not posted'); }
+    else if (t.id === 'posted') { const a = current(); run(sb.from('portal_entries').update({ announcement_posted: t.checked }).eq('id', a.portal.id), t.checked ? 'Marked as announced' : 'Marked as not announced'); }
     else if (t.dataset.role) run(sb.from('profiles').update({ role: t.value }).eq('id', t.dataset.role), 'Role updated');
     else if (t.dataset.flag) run(sb.from('profiles').update({ [t.dataset.flag]: t.checked }).eq('id', t.dataset.pid), 'Access updated');
   });
-  // drag cards between portal columns
-  view.addEventListener('dragstart', e => { const c = e.target.closest('[data-drag]'); if (c) e.dataTransfer.setData('text/plain', c.dataset.drag); });
-  view.addEventListener('dragover', e => { const col = e.target.closest('[data-drop]'); if (col) { e.preventDefault(); col.classList.add('drop-on'); } });
-  view.addEventListener('dragleave', e => { const col = e.target.closest('[data-drop]'); if (col) col.classList.remove('drop-on'); });
+  // drag cards between portal columns and prospect columns
+  view.addEventListener('dragstart', e => { const c = e.target.closest('[data-drag],[data-pdrag]'); if (c) e.dataTransfer.setData('text/plain', (c.dataset.drag ? 'a:' + c.dataset.drag : 'p:' + c.dataset.pdrag)); });
+  view.addEventListener('dragover', e => { const col = e.target.closest('[data-drop],[data-pdrop]'); if (col) { e.preventDefault(); col.classList.add('drop-on'); } });
+  view.addEventListener('dragleave', e => { const col = e.target.closest('[data-drop],[data-pdrop]'); if (col) col.classList.remove('drop-on'); });
   view.addEventListener('drop', e => {
-    const col = e.target.closest('[data-drop]'); if (!col) return;
+    const col = e.target.closest('[data-drop],[data-pdrop]'); if (!col) return;
     e.preventDefault(); col.classList.remove('drop-on');
-    const a = byId(e.dataTransfer.getData('text/plain'));
-    if (a && (a.portal?.stage || 'considering') !== col.dataset.drop) movePortal(a, col.dataset.drop);
+    const [kind, id] = e.dataTransfer.getData('text/plain').split(':');
+    if (kind === 'a' && col.dataset.drop) { const a = byId(id); if (a && (a.portal?.stage || 'considering') !== col.dataset.drop) movePortal(a, col.dataset.drop); }
+    if (kind === 'p' && col.dataset.pdrop) { const p = PROSPECTS.find(x => x.id === id); if (p && p.stage !== col.dataset.pdrop) run(sb.from('prospects').update({ stage: col.dataset.pdrop }).eq('id', id), p.first_name + ' moved to ' + cap(col.dataset.pdrop)); }
   });
 }
 document.addEventListener('click', e => { const r = $('results'); if (r && !e.target.closest('.search')) r.style.display = 'none'; const m = $('menu'); if (m && !e.target.closest('.menu')) m.classList.remove('open'); });
@@ -799,6 +1325,8 @@ async function start(s) {
   try {
     await load();
     if (!me) { loginView('in', 'Your account is signed in but has no team profile yet. Ask Mr. Malloy to check the Team page.'); return; }
+    if (me.role === 'pending') { pendingView(); return; }
+    if (!isStaff() && me.role !== 'partner') { loginView('in', 'Your account doesn\'t have access yet.'); return; }
     shell(); render();
   } catch (e) { root.innerHTML = `<div class="loading">Couldn't load the CRM: ${esc(e.message || e)}</div>`; }
 }

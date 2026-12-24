@@ -4,7 +4,8 @@ The team CRM for Legacy Sports Advisors: transfer portal board, high school recr
 
 - **App:** plain HTML, CSS and JavaScript (`index.html`, `css/`, `js/`). No build step, so GitHub Pages serves it as is.
 - **Data and logins:** Supabase project `legacy-crm`. Every table is locked with row-level security, so the public key in `js/config.js` can't read anything without a team login.
-- **Database setup:** `supabase/setup.sql` (already applied).
+- **Database setup:** `supabase/setup.sql`, then `supabase/migration-v2.sql` (both already applied).
+- **Files:** private Supabase Storage bucket `athlete-files` (media and contracts).
 
 ## Who sees what
 
@@ -12,15 +13,24 @@ The team CRM for Legacy Sports Advisors: transfer portal board, high school recr
 | --- | --- |
 | Admin | Everything, and can change roles and access on the Team page |
 | Agent | Everything except what an admin turns off |
-| Intern | Everything except deal amounts and athletes' private details (unless an admin turns them on) |
+| Intern | Everything except deal amounts, contracts and athletes' private details (unless an admin turns them on) |
+| Partner | Outside agencies like photographers. They only see the athletes an admin assigns and can only upload media for them |
+| Pending | New sign-ups. They see nothing until an admin gives them a role |
 
-The first person to sign up becomes the admin. Everyone after starts as an intern.
+The first person to sign up became the admin. Everyone after starts as pending until an admin approves them on the Team page.
 
 ## Smart parts
 
 - **Alerts** are generated every hour in the database: overdue tasks, athletes nobody has checked in with, deals ending in 30 days, late payments, visits and portal windows coming up, commitments without an announcement.
 - **Quick update** turns a note like "Marcus has an official visit at SMU Friday. Harshit cut his highlights by Thursday." into an update, a task for Harshit and a key date.
+- **Audible**, the in-app assistant, answers questions from the CRM's own data: briefings, check-ins, school matches, deals, prospects, the week ahead.
+- **School matches** blend ProgramFit scores (55%), staff relationship intel (25%), position need (15%) and NIL budget (5%).
+- **Social score** blends engagement, 30-day follower growth and reach.
 - **AI assistants** (Claude, Mr. Malloy's assistant) can call the `add_update`, `add_task` and `athlete_snapshot` database functions while signed in as a team member.
+
+## Demo mode
+
+Add `?demo` to the address to click around with fake data. `?demo=intern`, `?demo=partner` and `?demo=pending` show the other roles.
 
 ## Running it locally
 
