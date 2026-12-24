@@ -326,7 +326,7 @@ function vDesk() {
   const people = Object.values(PEOPLE).filter(p => ['admin', 'agent', 'intern'].includes(p.role));
   const upcoming = KEYDATES.filter(k => k.d != null && k.d >= 0 && k.d <= 7).sort((a, b) => a.d - b.d);
   return `<div class="pagehead"><div><p class="kicker"><span class="pulse"></span>${WK[d.getDay()].toLowerCase()} · ${MON[d.getMonth()].toLowerCase()} ${d.getDate()} · desk</p><h1>${head}</h1></div>
-    <div class="acts"><button class="btn" type="button" data-act="audible">Ask Audible</button><button class="btn go" type="button" data-act="quick">Quick update</button></div></div>
+    <div class="acts"><button class="btn audbtn" type="button" data-act="audible">${BOT(20)}Ask Audible</button><button class="btn go" type="button" data-act="quick">Quick update</button></div></div>
   <div class="kpis">
     ${kpi('in the portal', inPortal, by('considering') + ' still deciding', 'hot')}
     ${kpi('visits next 7 days', visits, upcoming.filter(k => k.k === 'game').length + ' games this week')}
@@ -335,6 +335,9 @@ function vDesk() {
     ${canMoney() ? kpi('live deal value', money0(live), A.flatMap(a => a.deals).filter(x => x.s === 'negotiating').length + ' in negotiation') : kpi('active prospects', pros, PROSPECTS.filter(p => p.stage === 'meeting').length + ' meetings set')}
     ${kpi('total social reach', kfmt(reach), A.filter(a => a.score).length + ' athletes tracked')}
   </div>
+  <form class="audbar" id="audbar">${BOT(52, 'big')}<div class="abt"><b>Audible</b><span>Your play-caller. Ask about any athlete, school, deal or what's due.</span></div>
+    <div class="abin"><input id="audq" placeholder="Try: best schools for ${esc(A[0]?.first || 'Davonta')}" autocomplete="off" aria-label="Ask Audible"><button class="btn go" type="submit">Ask</button></div>
+    <div class="abchips">${['Brief me', 'Who needs a check-in?', 'What\'s this week?'].map(x => `<button class="chip" type="button" data-askd="${esc(x)}">${esc(x)}</button>`).join('')}</div></form>
   <div class="dash">
     ${panel('Portal pipeline', '<a class="mono" href="#portal">board →</a>', stackbar(STAGES.map(s => ({ label: s.t, value: by(s.k), color: s.k === 'considering' ? 'rgba(255,255,255,.28)' : s.c })))
       + `<div class="mini">${win ? `<span class="mono">window ${win.d > 0 ? 'opens ' + fmt(win.d).toLowerCase() : 'closes ' + fmt(win.end).toLowerCase()}</span>` : '<span class="mono">no window dates yet</span>'}</div>`, 's4')}
@@ -665,7 +668,7 @@ async function vAthlete(a) {
         <div>agent<b>${esc(pname(a.agent))}</b></div>
         ${s ? `<div>portal<b>${stage(s.k)}</b></div>` : ''}
       </div></div>
-    <div class="acts"><button class="btn go" type="button" data-act="add-update">Add update</button><button class="btn" type="button" data-act="log-contact">Log contact</button><button class="btn" type="button" data-act="add-task-a">Add task</button><button class="btn" type="button" data-act="audible-a">Ask Audible</button><button class="btn" type="button" data-act="edit-athlete">Edit</button></div>
+    <div class="acts"><button class="btn go" type="button" data-act="add-update">Add update</button><button class="btn" type="button" data-act="log-contact">Log contact</button><button class="btn" type="button" data-act="add-task-a">Add task</button><button class="btn audbtn" type="button" data-act="audible-a">${BOT(18)}Ask Audible</button><button class="btn" type="button" data-act="edit-athlete">Edit</button></div>
   </section>
   <div class="tabs" role="tablist">${tabs.map(([k, t]) => `<button type="button" role="tab" class="${ptab === k ? 'on' : ''}" data-tab="${k}" aria-selected="${ptab === k}">${t}${k === 'contracts' && m && kcs.length ? `<i>${kcs.length}</i>` : k === 'social' && med.filter(x => x.status === 'new').length ? `<i>${med.filter(x => x.status === 'new').length}</i>` : ''}</button>`).join('')}</div>
   ${body}`;
@@ -691,7 +694,7 @@ function audibleAnswer(raw) {
   const a = A.find(x => q.includes(x.first.toLowerCase()) || q.includes(x.last.toLowerCase()));
   const link = x => `<a href="#a-${x.id}">${esc(fullName(x))}</a>`;
   if (/^(help|what can you do|\?)$/.test(q)) return 'I read everything in Legacy ARM. Try: <b>brief me</b>, <b>who needs a check-in</b>, <b>best schools for Marcus</b>, <b>tell me about Jalen</b>, <b>what\'s overdue</b>, <b>deals ending</b>, <b>prospects</b>, <b>what\'s this week</b>, or start with <b>log</b> to file a quick update.';
-  if (/^log |^note |^update /.test(q)) { setTimeout(() => { $('audible').classList.remove('open'); openLog(raw.replace(/^(log|note|update)\s+/i, '')); readNote(); }, 50); return 'Opening a quick update with that note so you can check it before it files.'; }
+  if (/^log |^note |^update /.test(q)) { setTimeout(() => { closeAudible(); openLog(raw.replace(/^(log|note|update)\s+/i, '')); readNote(); }, 50); return 'Opening a quick update with that note so you can check it before it files.'; }
   if (a && /(school|match|fit|where|best)/.test(q)) {
     const ms = matches(a).slice(0, 3);
     return ms.length ? `Best fits for ${link(a)}:<ol>${ms.map(m => `<li><b>${esc(m.n)}</b> · ${m.total} <span class="mono">${esc(m.why.slice(0, 3).join(', '))}</span></li>`).join('')}</ol>${ms[0].hasFit ? '' : 'Some of these have no ProgramFit scores yet, so they lean on staff intel.'}` : `I don't have ProgramFit scores or staff intel for ${link(a)}'s options yet.`;
@@ -717,21 +720,23 @@ function audibleAnswer(raw) {
   return 'I couldn\'t match that to anything in Legacy ARM yet. Try <b>help</b> to see what I can answer, or name an athlete.';
 }
 function drawChat() {
-  $('chatlog').innerHTML = CHAT.map(m => `<div class="msg ${m.who}">${m.who === 'bot' ? m.html : esc(m.text)}</div>`).join('') || `<div class="msg bot">I'm <b>Audible</b>, your play-caller. Ask about any athlete, school match, deal, prospect or what's due. I answer from what's in Legacy ARM.</div>`;
+  $('chatlog').innerHTML = CHAT.map(m => `<div class="msg ${m.who}">${m.who === 'bot' ? m.html : esc(m.text)}</div>`).join('') || `<div class="msg bot hello">${BOT(40)}<span>I'm <b>Audible</b>, your play-caller. Ask about any athlete, school match, deal, prospect or what's due. I answer from what's in Legacy ARM.</span></div>`;
   $('chatlog').scrollTop = 1e6;
 }
 function ask(text) { if (!text.trim()) return; CHAT.push({ who: 'me', text }); CHAT.push({ who: 'bot', html: audibleAnswer(text) }); drawChat(); }
-function openAudible(prefill) { $('audible').classList.add('open'); drawChat(); const i = $('chatin'); i.value = prefill || ''; i.focus(); }
+function closeAudible() { $('audible').classList.remove('open'); document.body.classList.remove('audopen'); }
+function openAudible(prefill) { $('audible').classList.add('open'); document.body.classList.add('audopen'); drawChat(); const i = $('chatin'); i.value = prefill || ''; i.focus(); }
 
 /* ---------------- shell + router ---------------- */
 const NAV = [['Overview', [['desk', 'Desk'], ['calendar', 'Calendar'], ['tasks', 'Tasks']]], ['Athletes', [['portal', 'Transfer portal'], ['athletes', 'Roster'], ['recruiting', 'Recruiting'], ['prospects', 'Prospects']]], ['Business', [['deals', 'Deals'], ['contracts', 'Contracts'], ['content', 'Content']]], ['Admin', [['team', 'Team']]]];
 const ROUTES = NAV.flatMap(g => g[1].map(x => x[0]));
+const BOT = (sz = 24, cls = '') => `<svg class="bot ${cls}" width="${sz}" height="${sz}" viewBox="0 0 48 48" aria-hidden="true"><line x1="24" y1="5" x2="24" y2="12" stroke="#c8ff3d" stroke-width="2.4" stroke-linecap="round"/><circle cx="24" cy="4.5" r="3" fill="#c8ff3d"/><path d="M4 27C8 13.5 40 13.5 44 27C40 40.5 8 40.5 4 27Z" fill="#c8ff3d"/><path d="M17.5 18.6H30.5M20 16.8V20.4M23 16.6V20.6M26 16.6V20.6M29 16.8V20.4" stroke="#0b0b0c" stroke-width="1.8" stroke-linecap="round"/><rect x="12" y="23" width="24" height="9" rx="4.5" fill="#0b0b0c"/><circle class="eye" cx="18.5" cy="27.5" r="2.3" fill="#c8ff3d"/><circle class="eye" cx="29.5" cy="27.5" r="2.3" fill="#c8ff3d"/><path d="M21 35.2H27" stroke="#0b0b0c" stroke-width="1.8" stroke-linecap="round"/></svg>`;
 const MARK = '<svg width="26" height="26" viewBox="0 0 30 30" aria-hidden="true"><path d="M4 3h7v17h12l-3 7H4z" fill="#fff"/><path d="M15 3h11l-4 9h-7z" fill="#c8ff3d"/></svg>';
 function shell() {
   const partner = me.role === 'partner';
   root.innerHTML = `<div class="app${partner ? ' solo' : ''}">
   ${partner ? '' : `<aside class="side"><a class="logo" href="#desk" aria-label="Legacy Sports Advisors">${MARK}<b>Legacy</b><span>arm</span></a><nav id="nav"></nav>
-    <button class="aud" type="button" data-act="audible"><span class="pulse"></span><span><b>Audible</b><small>ask anything</small></span></button></aside>`}
+    <button class="aud" type="button" data-act="audible">${BOT(44)}<span><b>Audible</b><small>your AI play-caller</small></span><span class="pulse"></span></button></aside>`}
   <div class="mainwrap">
   <header class="top">
     ${partner ? `<a class="logo" href="#">${MARK}<b>Legacy</b><span>partners</span></a>` : `<div class="search">
@@ -746,15 +751,17 @@ function shell() {
     <div class="menu" id="menu"><div class="who"><b>${esc(me.full_name)}</b><span class="mono">${esc(me.role)} · ${esc(me.email || '')}</span></div><button type="button" id="signout">Sign out</button></div>
   </header>
   <main class="view" id="view"></main></div></div>
-  <aside class="drawer" id="audible" aria-label="Audible assistant"><header><div><b>Audible</b><span class="mono">your play-caller</span></div><button class="x" type="button" id="closeaud" aria-label="Close">×</button></header>
+  ${partner ? '' : `<button class="fab" type="button" id="fab" aria-label="Ask Audible">${BOT(36)}<span>Ask Audible</span></button>`}
+  <aside class="drawer" id="audible" aria-label="Audible assistant"><header>${BOT(46)}<div><b>Audible</b><span class="mono">your play-caller · answers from Legacy ARM</span></div><button class="x" type="button" id="closeaud" aria-label="Close">×</button></header>
     <div class="chatlog" id="chatlog"></div>
     <div class="sugg">${['Brief me', 'Who needs a check-in?', 'What\'s overdue?', 'What\'s this week?', 'Prospects'].map(s => `<button class="chip" type="button" data-ask="${esc(s)}">${esc(s)}</button>`).join('')}</div>
     <form id="chatform"><input id="chatin" placeholder="Ask Audible…" autocomplete="off" aria-label="Ask Audible"><button class="btn go" type="submit">Ask</button></form></aside>`;
   $('signout').onclick = async () => { await sb.auth.signOut(); };
   $('avatar').onclick = e => { e.stopPropagation(); $('menu').classList.toggle('open'); };
-  $('closeaud').onclick = () => $('audible').classList.remove('open');
+  $('closeaud').onclick = closeAudible;
+  if ($('fab')) $('fab').onclick = () => openAudible('');
   $('chatform').onsubmit = e => { e.preventDefault(); const v = $('chatin').value; $('chatin').value = ''; ask(v); };
-  $('audible').addEventListener('click', e => { const b = e.target.closest('[data-ask]'); if (b) ask(b.dataset.ask); if (e.target.closest('a[href^="#"]')) $('audible').classList.remove('open'); });
+  $('audible').addEventListener('click', e => { const b = e.target.closest('[data-ask]'); if (b) ask(b.dataset.ask); if (e.target.closest('a[href^="#"]')) closeAudible(); });
   if (!partner) {
     $('openlog').onclick = () => openLog('');
     document.querySelector('.side').addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) ACTIONS[b.dataset.act]?.(); });
@@ -1157,6 +1164,7 @@ function bindView(view) {
     if ((el = g('[data-cal]'))) { calMonth = +el.dataset.cal === 0 ? 0 : calMonth + +el.dataset.cal; render(); return; }
     if ((el = g('[data-ctype]'))) { const t = el.dataset.ctype; calTypes.has(t) ? calTypes.delete(t) : calTypes.add(t); render(); return; }
     if ((el = g('[data-act]'))) { ACTIONS[el.dataset.act]?.(); return; }
+    if ((el = g('[data-askd]'))) { openAudible(); ask(el.dataset.askd); return; }
     if ((el = g('[data-prospect]'))) { prospectForm(PROSPECTS.find(p => p.id === el.dataset.prospect)); return; }
     if ((el = g('[data-addschool]'))) { const a = current(); if (a) { el.disabled = true; run(sb.from('recruiting').upsert({ athlete_id: a.id, school_id: el.dataset.addschool, stage: 'interest' }, { onConflict: 'athlete_id,school_id' }), 'Added to ' + a.first + '\'s schools'); } return; }
     if ((el = g('[data-intel]'))) { intelForm(el.dataset.intel); return; }
@@ -1171,6 +1179,7 @@ function bindView(view) {
     if ((el = g('[data-dismiss]'))) { run(sb.from('alerts').update({ dismissed_at: new Date().toISOString() }).eq('id', el.dataset.dismiss), 'Dismissed'); return; }
     if ((el = g('tr[data-go]'))) location.hash = el.dataset.go;
   });
+  view.addEventListener('submit', e => { if (e.target.id === 'audbar') { e.preventDefault(); const v = $('audq').value.trim(); openAudible(); if (v) ask(v); } });
   view.addEventListener('change', e => {
     const t = e.target;
     if (t.dataset.task) { const done = t.checked; run(sb.from('tasks').update({ stage: done ? 'done' : 'todo' }).eq('id', t.dataset.task), done ? 'Marked done' : 'Reopened'); }
