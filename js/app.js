@@ -206,6 +206,8 @@ const ini = p => p && PEOPLE[p] ? `<span class="ini" title="${esc(PEOPLE[p].full
 const contactTxt = a => a.contact == null ? 'Never' : (-a.contact === 0 ? 'Today' : -a.contact + 'd ago');
 const quiet = a => a.contact == null || -a.contact >= a.every;
 const yrs = n => n + ' yr' + (n === 1 ? '' : 's');
+const PLAT = { instagram: 'Instagram', tiktok: 'TikTok', x: 'X', youtube: 'YouTube', other: 'Other' };
+const METH = { call: 'call', text: 'text', email: 'email', in_person: 'in person', video: 'video call', dm: 'social DM' };
 const kfmt = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'K' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'K' : String(n);
 const money0 = v => v >= 1000 ? '$' + kfmt(v) : money(v);
 function taskRow(t, showA = true) {
@@ -218,8 +220,8 @@ function taskRow(t, showA = true) {
 const alertRow = x => `<div class="row"><span class="dot" style="background:${x.c}"></span><div><p><a href="${x.go}">${esc(x.p)}</a></p><small>${esc(x.s)}</small></div>${x.id ? `<button class="x" type="button" data-dismiss="${x.id}" aria-label="Dismiss">×</button>` : '<span></span>'}</div>`;
 const lockIcon = () => '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 const CATC = { portal: 'var(--lime)', recruiting: 'var(--amber)', deal: 'var(--ink)', contact: 'var(--blue)', media: 'var(--coral)' };
-const stamp = at => { const d = new Date(at), t = today(); return d >= t ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : MON[d.getMonth()].toLowerCase() + ' ' + d.getDate(); };
-const logRow = (u, showA = true) => { const a = byId(u.a); return `<div class="logrow"><time>${stamp(u.at)}</time><span class="dot" style="background:${CATC[u.cat] || 'var(--grey)'}"></span><p>${showA && a ? `<a href="#a-${a.id}"><b>${esc(fullName(a))}</b></a> ` : ''}${esc(u.text)}<small>${esc((u.who ? pname(u.who) : 'legacy').toLowerCase())} · ${esc(u.src.toLowerCase())}${u.method ? ' · ' + esc(u.method) : ''}</small></p></div>`; };
+const stamp = at => { const d = new Date(at), t = today(), t2 = D(1); return d >= t && d < t2 ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : MON[d.getMonth()].toLowerCase() + ' ' + d.getDate(); };
+const logRow = (u, showA = true) => { const a = byId(u.a); return `<div class="logrow"><time>${stamp(u.at)}</time><span class="dot" style="background:${CATC[u.cat] || 'var(--grey)'}"></span><p>${showA && a ? `<a href="#a-${a.id}"><b>${esc(fullName(a))}</b></a> ` : ''}${esc(u.text)}<small>${esc((u.who ? pname(u.who) : 'legacy').toLowerCase())} · ${esc(u.src.toLowerCase())}${u.method ? ' · ' + esc(METH[u.method] || u.method) : ''}</small></p></div>`; };
 const empty = msg => `<div class="empty">${msg}</div>`;
 const nextWindow = () => KEYDATES.filter(k => k.kind === 'portal_window' && (k.end ?? k.d) != null && (k.end ?? k.d) >= 0).sort((a, b) => a.d - b.d)[0];
 // a panel: titled box used across the dashboard
@@ -599,7 +601,7 @@ function socialBlock(a) {
   const pts = months.map(d => ({ x: MON[d.getMonth()].toLowerCase(), y: a.social.reduce((n, acc) => { const ss = acc.snaps.filter(x => new Date(x.taken_on) <= new Date(d.getTime() + 864e5)); return n + (ss.length ? ss[ss.length - 1].followers : 0); }, 0) }));
   return `<div class="kpis k4 inner">${kpi('social score', s ? s.score : '–', 'engagement, growth and reach', 'hot')}${kpi('followers', s ? kfmt(s.followers) : '–', a.social.length + ' accounts')}${kpi('30-day growth', s ? (s.growth * 100).toFixed(1) + '%' : '–', '', s && s.growth < 0.01 ? 'bad' : '')}${kpi('engagement', s ? s.eng.toFixed(1) + '%' : '–', 'average rate')}</div>
   <div class="dash">${panel('Followers', '<span class="mono">all accounts · 6 months</span>', lineChart(pts), 's7')}
-  ${panel('Accounts', '<button class="btn sm" type="button" data-act="add-social">Add</button>', a.social.length ? `<table><thead><tr><th>platform</th><th>handle</th><th>followers</th><th>eng.</th></tr></thead><tbody>${a.social.map(x => `<tr><td>${esc(cap(x.platform))}</td><td class="mono">${esc(x.handle)}</td><td>${kfmt(x.followers)} ${spark(x.snaps.map(y => y.followers))}</td><td class="mono">${x.eng != null ? x.eng + '%' : '–'}</td></tr>`).join('')}</tbody></table>` : empty('No accounts yet.'), 's5')}</div>`;
+  ${panel('Accounts', '<button class="btn sm" type="button" data-act="add-social">Add</button>', a.social.length ? `<table><thead><tr><th>platform</th><th>handle</th><th>followers</th><th>eng.</th></tr></thead><tbody>${a.social.map(x => `<tr><td>${esc(PLAT[x.platform] || cap(x.platform))}</td><td class="mono">${esc(x.handle)}</td><td>${kfmt(x.followers)} ${spark(x.snaps.map(y => y.followers))}</td><td class="mono">${x.eng != null ? x.eng + '%' : '–'}</td></tr>`).join('')}</tbody></table>` : empty('No accounts yet.'), 's5')}</div>`;
 }
 function feed(a) {
   return a.posts.length ? a.posts.slice(0, 8).map(p => `<div class="row"><span class="dot" style="background:var(--coral)"></span><div><p>${esc(p.caption || '(no caption)')}</p><small>${esc(p.platform)} · ${fmt(offset(p.posted_on)).toLowerCase()}${p.likes != null ? ' · ' + kfmt(p.likes) + ' likes' : ''}${p.comments != null ? ' · ' + kfmt(p.comments) + ' comments' : ''}${p.views != null ? ' · ' + kfmt(p.views) + ' views' : ''}</small></div><span></span></div>`).join('') : empty('No posts logged yet.');
@@ -611,8 +613,8 @@ function contactHistory(a) {
   const avg = gaps.length ? Math.round(gaps.reduce((x, y) => x + y, 0) / gaps.length) : null;
   const meth = [...new Set(list.map(u => u.method || 'other'))];
   return `<div class="kpis k4 inner">${kpi('last contact', contactTxt(a), 'goal: every ' + a.every + ' days', quiet(a) ? 'bad' : 'hot')}${kpi('contacts in 30 days', last30, '')}${kpi('average gap', avg != null ? avg + 'd' : '–', 'between contacts')}${kpi('total logged', list.length, meth.join(', '))}</div>
-  <div class="dash">${panel('Contact history', '<button class="btn sm go" type="button" data-act="log-contact">Log contact</button>', list.length ? `<div class="timeline">${list.map(u => `<div class="tl"><span class="tlm">${esc(u.method || 'note')}</span><div><p>${esc(u.text)}</p><small>${esc(pname(u.who).toLowerCase())} · ${stamp(u.at)}</small></div></div>`).join('')}</div>` : empty('No contacts logged yet.'), 's8')}
-  ${panel('By method', '', hbars(meth.map(mm => ({ label: cap(mm), value: list.filter(u => (u.method || 'other') === mm).length, color: 'var(--blue)' }))), 's4')}</div>`;
+  <div class="dash">${panel('Contact history', '<button class="btn sm go" type="button" data-act="log-contact">Log contact</button>', list.length ? `<div class="timeline">${list.map(u => `<div class="tl"><span class="tlm">${esc(METH[u.method] || u.method || 'note')}</span><div><p>${esc(u.text)}</p><small>${esc(pname(u.who).toLowerCase())} · ${stamp(u.at)}</small></div></div>`).join('')}</div>` : empty('No contacts logged yet.'), 's8')}
+  ${panel('By method', '', hbars(meth.map(mm => ({ label: cap(METH[mm] || mm), value: list.filter(u => (u.method || 'other') === mm).length, color: 'var(--blue)' }))), 's4')}</div>`;
 }
 
 async function vAthlete(a) {
@@ -694,7 +696,7 @@ function audibleAnswer(raw) {
     const ms = matches(a).slice(0, 3);
     return ms.length ? `Best fits for ${link(a)}:<ol>${ms.map(m => `<li><b>${esc(m.n)}</b> · ${m.total} <span class="mono">${esc(m.why.slice(0, 3).join(', '))}</span></li>`).join('')}</ol>${ms[0].hasFit ? '' : 'Some of these have no ProgramFit scores yet, so they lean on staff intel.'}` : `I don't have ProgramFit scores or staff intel for ${link(a)}'s options yet.`;
   }
-  if (a && /(contact|talk|call|last)/.test(q)) { const c = UPDATES.filter(u => u.a === a.id && u.cat === 'contact'); return `Last contact with ${link(a)} was ${contactTxt(a).toLowerCase()}${c[0] ? `: "${esc(c[0].text)}" (${esc(c[0].method || 'note')})` : ''}. ${quiet(a) ? 'That\'s past the ' + a.every + '-day goal, so a check-in is due.' : 'That\'s within the ' + a.every + '-day goal.'}`; }
+  if (a && /(contact|talk|call|last)/.test(q)) { const c = UPDATES.filter(u => u.a === a.id && u.cat === 'contact'); return `Last contact with ${link(a)} was ${contactTxt(a).toLowerCase()}${c[0] ? `: "${esc(c[0].text)}" (${esc(METH[c[0].method] || c[0].method || 'note')})` : ''}. ${quiet(a) ? 'That\'s past the ' + a.every + '-day goal, so a check-in is due.' : 'That\'s within the ' + a.every + '-day goal.'}`; }
   if (a && /(social|follow|instagram|tiktok|post)/.test(q)) return a.score ? `${link(a)} has ${kfmt(a.score.followers)} followers, a social score of ${a.score.score}, ${(a.score.growth * 100).toFixed(1)}% growth this month and ${a.score.eng.toFixed(1)}% engagement.` : `No social accounts are tracked for ${link(a)} yet.`;
   if (a && /(contract|deal|money|nil)/.test(q)) { if (!canMoney()) return 'Deal and contract details are hidden for your role.'; const k = CONTRACTS.filter(x => x.athlete_id === a.id); return `${link(a)} has ${pl(a.deals.length, 'deal')} and ${pl(k.length, 'contract')}${k.length ? ': ' + k.map(x => esc(x.title) + ' (' + x.status + ')').join(', ') : ''}.`; }
   if (a) {
