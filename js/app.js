@@ -1,7 +1,7 @@
 // Legacy ARM · Athlete Relationship Management
 // Plain JavaScript, no build step. Data and logins come from Supabase;
 // every table is protected by row-level security on the server.
-import { SUPABASE_URL, SUPABASE_KEY, PF_URL } from './config.js?v=12';
+import { SUPABASE_URL, SUPABASE_KEY, PF_URL } from './config.js?v=13';
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
@@ -109,7 +109,7 @@ async function load() {
     return {
       id: a.id, first: a.first_name, last: a.last_name, pos: a.position || '', raw: a,
       lvl: a.level === 'high_school' ? 'hs' : a.level, school: sName(a.current_school_id), schoolId: a.current_school_id, elig: a.eligibility_left, cls: a.grad_year,
-      ht: ht(a.height_inches), wt: a.weight_lbs, num: a.jersey_number || '', home: a.hometown || '', agent: a.primary_agent_id,
+      ht: ht(a.height_inches), wt: a.weight_lbs, num: a.jersey_number || '', home: a.hometown || '',
       contact: a.last_contacted_at ? -Math.floor((now - new Date(a.last_contacted_at)) / 864e5) : null, every: a.contact_every_days || 14,
       minor: a.is_minor, sample: a.is_sample, dob, film: a.film_url,
       portal: p ? { id: p.id, stage: p.stage, entered: offset(p.entered_on), committed: sName(p.committed_school_id), posted: p.announcement_posted } : null,
@@ -397,7 +397,7 @@ function vPortal() {
           <div class="who">${AV(a, 'sm')}<div class="nm">${esc(fullName(a))}</div></div>
           <div class="meta">${esc([a.pos.toLowerCase(), sub.toLowerCase(), a.elig != null ? yrs(a.elig) + ' left' : ''].filter(Boolean).join(' · '))}</div>
           ${a.schools.length && s.k !== 'committed' ? `<div class="schools">${a.schools.slice(0, 3).map(x => `<span class="tag${isVisit(x.s) ? ' amber' : ''}">${esc(x.n)}</span>`).join('')}</div>` : ''}
-          <div class="foot">${flag}${ini(a.agent)}</div></a>`;
+          <div class="foot">${flag}</div></a>`;
       }).join('') || '<div class="empty">Drop a player here</div>'}
     </section>`;
   }).join('');
@@ -405,8 +405,8 @@ function vPortal() {
   return `<div class="pagehead"><div><p class="kicker">transfer portal · ${college.length} college athletes</p><h1>Portal <em>board.</em></h1></div><div class="acts">${audBtn('portal', 'Ask about the portal')}<button class="btn" type="button" data-act="add-athlete">Add athlete</button></div></div>
   <div class="window">${block}</div>
   <div class="board">${cols4}</div>
-  ${panel('Portal tracker', '<span class="mono">every college athlete</span>', `<div class="scroll"><table class="stacked"><thead><tr><th>athlete</th><th>stage</th><th>days in</th><th>visits</th><th>offers</th><th>top match</th><th>agent</th></tr></thead><tbody>
-    ${rows.sort((x, y) => STAGES.findIndex(s => s.k === (y.a.portal?.stage || 'considering')) - STAGES.findIndex(s => s.k === (x.a.portal?.stage || 'considering'))).map(r => `<tr class="go" data-go="#a-${r.a.id}"><td><div class="who">${AV(r.a, 'sm')}<div><div class="nm">${esc(fullName(r.a))}</div><span class="mono">${esc(r.a.pos.toLowerCase())} · ${esc(r.a.school.toLowerCase())}</span></div></div></td><td>${stage(r.a.portal?.stage || 'considering')}</td><td class="mono">${r.days ?? '–'}</td><td class="mono">${r.visits}</td><td class="mono">${r.offers}</td><td>${r.m ? `${esc(r.m.n)} <span class="mono">${r.m.total}</span>` : '<span class="mono">–</span>'}</td><td>${esc(pname(r.a.agent))}</td></tr>`).join('')}
+  ${panel('Portal tracker', '<span class="mono">every college athlete</span>', `<div class="scroll"><table class="stacked"><thead><tr><th>athlete</th><th>stage</th><th>days in</th><th>visits</th><th>offers</th><th>top match</th></tr></thead><tbody>
+    ${rows.sort((x, y) => STAGES.findIndex(s => s.k === (y.a.portal?.stage || 'considering')) - STAGES.findIndex(s => s.k === (x.a.portal?.stage || 'considering'))).map(r => `<tr class="go" data-go="#a-${r.a.id}"><td><div class="who">${AV(r.a, 'sm')}<div><div class="nm">${esc(fullName(r.a))}</div><span class="mono">${esc(r.a.pos.toLowerCase())} · ${esc(r.a.school.toLowerCase())}</span></div></div></td><td>${stage(r.a.portal?.stage || 'considering')}</td><td class="mono">${r.days ?? '–'}</td><td class="mono">${r.visits}</td><td class="mono">${r.offers}</td><td>${r.m ? `${esc(r.m.n)} <span class="mono">${r.m.total}</span>` : '<span class="mono">–</span>'}</td></tr>`).join('')}
   </tbody></table></div>`, 'mt')}`;
 }
 
@@ -425,7 +425,7 @@ function vAthletes() {
     ${panel('Days since contact', '<span class="mono">longest first</span>', hbars(A.filter(a => a.contact != null).sort((x, y) => x.contact - y.contact).slice(0, 5).map(a => ({ label: fullName(a), href: '#a-' + a.id, value: -a.contact, color: quiet(a) ? 'var(--red)' : 'var(--ink)' }))), 's4')}
   </div>
   <div class="chips" style="margin-top:22px">${chips}</div>
-  ${list.length ? `<div class="panel"><div class="pb flush scroll"><table class="stacked"><thead><tr>${th('last', 'athlete')}<th>level</th><th>school</th><th>status</th>${th('social', 'social')}${th('contact', 'last contact')}${th('tasks', 'open tasks')}<th>agent</th></tr></thead><tbody>
+  ${list.length ? `<div class="panel"><div class="pb flush scroll"><table class="stacked"><thead><tr>${th('last', 'athlete')}<th>level</th><th>school</th><th>status</th>${th('social', 'social')}${th('contact', 'last contact')}${th('tasks', 'open tasks')}</tr></thead><tbody>
   ${list.map(a => {
     const top = a.schools.find(x => x.s === 'committed' || x.s === 'signed');
     const offers = a.schools.filter(x => ['offer', 'official_visit', 'unofficial_visit'].includes(x.s)).length;
@@ -433,7 +433,7 @@ function vAthletes() {
     return `<tr class="go" data-go="#a-${a.id}"><td><div class="who">${AV(a, 'sm')}<div><div class="nm">${esc(fullName(a))}</div><span class="mono">${esc(a.pos.toLowerCase())}${a.num ? ' · #' + esc(a.num) : ''}</span></div></div></td>
       <td>${a.lvl === 'hs' ? 'HS' + (a.cls ? ' · ' + a.cls : '') : a.lvl === 'pro' ? 'Pro' : 'College' + (a.elig != null ? ' · ' + yrs(a.elig) : '')}</td><td>${esc(a.school)}</td><td>${status}</td>
       <td>${a.score ? `<span class="score">${a.score.score}</span> <span class="mono">${kfmt(a.score.followers)}</span>` : '<span class="mono">–</span>'}</td>
-      <td style="color:${quiet(a) ? 'var(--red)' : 'inherit'}">${contactTxt(a)}</td><td class="mono">${TASKS.filter(t => !t.done && t.a === a.id).length}</td><td>${esc(pname(a.agent))}</td></tr>`;
+      <td style="color:${quiet(a) ? 'var(--red)' : 'inherit'}">${contactTxt(a)}</td><td class="mono">${TASKS.filter(t => !t.done && t.a === a.id).length}</td></tr>`;
   }).join('')}</tbody></table></div></div>` : empty('No athletes yet. Add your first one.')}`;
 }
 
@@ -447,9 +447,9 @@ function vRecruiting() {
     ${panel('Offers by athlete', '', hbars(hs.map(a => ({ label: fullName(a), href: '#a-' + a.id, value: off(a), color: 'var(--amber)' }))), 's6')}
     ${panel('Class breakdown', '', donut([...new Set(hs.map(a => a.cls))].sort().map((c, i) => ({ label: 'Class of ' + (c || '?'), value: hs.filter(a => a.cls === c).length, color: ['var(--lime)', 'var(--amber)', 'var(--blue)', 'var(--coral)'][i % 4] }))), 's6 dn')}
   </div>
-  ${panel('Prospects', '', `<div class="scroll"><table class="stacked"><thead><tr><th>athlete</th><th>class</th><th>offers</th><th>next visit</th><th>status</th><th>best fit</th><th>agent</th></tr></thead><tbody>
+  ${panel('Prospects', '', `<div class="scroll"><table class="stacked"><thead><tr><th>athlete</th><th>class</th><th>offers</th><th>next visit</th><th>status</th><th>best fit</th></tr></thead><tbody>
   ${hs.map(a => { const v = a.schools.filter(x => isVisit(x.s) && x.d != null && x.d >= 0).sort((x, y) => x.d - y.d)[0], top = a.schools.find(x => x.s === 'committed' || x.s === 'signed'), f = a.fit[0];
-    return `<tr class="go" data-go="#a-${a.id}"><td><div class="who">${AV(a, 'sm')}<div><div class="nm">${esc(fullName(a))}</div><span class="mono">${esc(a.pos.toLowerCase())} · ${esc(a.school.toLowerCase())}</span></div></div></td><td class="mono">${a.cls || ''}</td><td class="mono">${off(a)}</td><td>${v ? esc(v.n) + ' <span class="mono">' + fmt(v.d).toLowerCase() + '</span>' : '<span class="mono">–</span>'}</td><td>${top ? st('var(--lime)', 'Committed · ' + top.n) : st('var(--ink)', 'Open')}</td><td>${f ? esc(f.n) + ' <span class="mono">' + f.overall + '</span>' : '<span class="mono">–</span>'}</td><td>${esc(pname(a.agent))}</td></tr>`; }).join('') || '<tr><td colspan="7">' + empty('No high school prospects yet.') + '</td></tr>'}
+    return `<tr class="go" data-go="#a-${a.id}"><td><div class="who">${AV(a, 'sm')}<div><div class="nm">${esc(fullName(a))}</div><span class="mono">${esc(a.pos.toLowerCase())} · ${esc(a.school.toLowerCase())}</span></div></div></td><td class="mono">${a.cls || ''}</td><td class="mono">${off(a)}</td><td>${v ? esc(v.n) + ' <span class="mono">' + fmt(v.d).toLowerCase() + '</span>' : '<span class="mono">–</span>'}</td><td>${top ? st('var(--lime)', 'Committed · ' + top.n) : st('var(--ink)', 'Open')}</td><td>${f ? esc(f.n) + ' <span class="mono">' + f.overall + '</span>' : '<span class="mono">–</span>'}</td></tr>`; }).join('') || '<tr><td colspan="6">' + empty('No high school prospects yet.') + '</td></tr>'}
   </tbody></table></div>`, 'mt')}`;
 }
 
@@ -738,7 +738,6 @@ async function vAthlete(a) {
         <div>${a.lvl === 'hs' ? 'class' : 'eligibility'}<b>${a.lvl === 'hs' ? (a.cls || '–') : a.elig != null ? yrs(a.elig) + ' left' : '–'}</b></div>
         ${a.ht ? `<div>size<b>${esc(a.ht)}${a.wt ? ', ' + a.wt : ''}</b></div>` : ''}
         ${a.home ? `<div>hometown<b>${esc(a.home)}</b></div>` : ''}
-        <div>agent<b>${esc(pname(a.agent))}</b></div>
         ${s ? `<div>portal<b>${stage(s.k)}</b></div>` : ''}
       </div></div></div>
     <div class="acts"><button class="btn go" type="button" data-act="add-update">Add update</button><button class="btn" type="button" data-act="log-contact">Log contact</button><a class="btn" href="${pfLink(a, a.pf ? 'results:' + encodeURIComponent(a.pf.id) : 'legacy=' + a.id)}">${a.pf ? 'ProgramFit report' : 'Run ProgramFit'}</a><button class="btn" type="button" data-act="add-task-a">Add task</button><button class="btn audbtn" type="button" data-act="audible-a">${BOT(18)}Ask Audible</button><button class="btn" type="button" data-act="edit-athlete">Edit</button></div>
@@ -997,7 +996,6 @@ function athleteForm(a) {
     { id: 'level', label: 'Level', type: 'select', value: r.level || 'college', options: [['college', 'College'], ['high_school', 'High school'], ['pro', 'Pro']] },
     { id: 'pos', label: 'Position', value: r.position, list: ['QB', 'RB', 'WR', 'TE', 'OL', 'DL', 'EDGE', 'LB', 'CB', 'S', 'ATH', 'K', 'P'] },
     { id: 'school', label: 'Current school', value: a?.school, list: SCHOOLS.map(s => s.name) },
-    { id: 'agent', label: 'Agent', type: 'select', value: r.primary_agent_id ?? me.id, options: peopleOpts() },
     { id: 'elig', label: 'Years of eligibility left (college)', type: 'number', value: r.eligibility_left },
     { id: 'grad', label: 'Class year (high school)', type: 'number', value: r.grad_year },
     { id: 'num', label: 'Jersey number', value: r.jersey_number }, { id: 'home', label: 'Hometown', value: r.hometown },
@@ -1007,7 +1005,7 @@ function athleteForm(a) {
   ], async v => {
     const kind = v.level === 'high_school' ? 'high_school' : v.level === 'pro' ? 'pro' : 'college';
     const row = { first_name: v.first, last_name: v.last, level: v.level, position: v.pos || null, current_school_id: await schoolId(v.school, kind),
-      primary_agent_id: v.agent || null, eligibility_left: intOrNull(v.elig), grad_year: intOrNull(v.grad), jersey_number: v.num || null, hometown: v.home || null,
+      eligibility_left: intOrNull(v.elig), grad_year: intOrNull(v.grad), jersey_number: v.num || null, hometown: v.home || null,
       height_inches: intOrNull(v.height), weight_lbs: intOrNull(v.weight), contact_every_days: intOrNull(v.every) || 14, is_minor: v.minor };
     if (a) { throwIf(await sb.from('athletes').update(row).eq('id', a.id)); await refresh('Saved'); return; }
     const made = throwIf(await sb.from('athletes').insert({ ...row, last_contacted_at: new Date().toISOString() }).select('id').single());
@@ -1143,7 +1141,7 @@ function prospectForm(p) {
     else id = throwIf(await sb.from('prospects').insert(row).select('id').single()).id;
     if (v.convert) {
       const kind = v.level === 'high_school' ? 'high_school' : v.level === 'pro' ? 'pro' : 'college';
-      const made = throwIf(await sb.from('athletes').insert({ first_name: v.first, last_name: v.last, level: v.level, position: v.pos || null, current_school_id: await schoolId(v.school, kind), grad_year: intOrNull(v.grad), primary_agent_id: v.owner || me.id, film_url: v.film || null, last_contacted_at: new Date().toISOString() }).select('id').single());
+      const made = throwIf(await sb.from('athletes').insert({ first_name: v.first, last_name: v.last, level: v.level, position: v.pos || null, current_school_id: await schoolId(v.school, kind), grad_year: intOrNull(v.grad), film_url: v.film || null, last_contacted_at: new Date().toISOString() }).select('id').single());
       if (v.level === 'college') throwIf(await sb.from('portal_entries').insert({ athlete_id: made.id, stage: 'considering' }));
       throwIf(await sb.from('prospects').update({ converted_athlete_id: made.id }).eq('id', id));
       await refresh(v.first + ' is on the roster'); location.hash = 'a-' + made.id; return;
@@ -1318,7 +1316,7 @@ function bindView(view) {
     if ((el = g('[data-posted]'))) { run(sb.from('content_queue').update({ status: 'posted' }).eq('id', el.dataset.posted), 'Marked posted'); return; }
     if ((el = g('[data-assign]'))) { assignForm(el.dataset.assign); return; }
     if ((el = g('[data-pupload]'))) { const a = A.find(x => x.id === el.dataset.pupload); if (a) uploadMedia(a, true); return; }
-    if ((el = g('[data-move]'))) { const m = MOVES[+el.dataset.move]; if (m) { el.disabled = true; const a = byId(m.a); run(sb.from('tasks').insert({ title: m.p, athlete_id: m.a, assigned_to: a?.agent || me.id, created_by: me.id, due_date: iso(D(m.due)), source: 'system' }), 'Task added for ' + pname(a?.agent || me.id)); } return; }
+    if ((el = g('[data-move]'))) { const m = MOVES[+el.dataset.move]; if (m) { el.disabled = true; const a = byId(m.a); run(sb.from('tasks').insert({ title: m.p, athlete_id: m.a, assigned_to: me.id, created_by: me.id, due_date: iso(D(m.due)), source: 'system' }), 'Task added'); } return; }
     if ((el = g('[data-dismiss]'))) { run(sb.from('alerts').update({ dismissed_at: new Date().toISOString() }).eq('id', el.dataset.dismiss), 'Dismissed'); return; }
     if ((el = g('tr[data-go]'))) location.hash = el.dataset.go;
   });
