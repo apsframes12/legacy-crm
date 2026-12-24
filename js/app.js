@@ -348,7 +348,7 @@ function vDesk() {
   const people = Object.values(PEOPLE).filter(p => ['admin', 'agent', 'intern'].includes(p.role));
   const upcoming = KEYDATES.filter(k => k.d != null && k.d >= 0 && k.d <= 7).sort((a, b) => a.d - b.d);
   return `<div class="pagehead"><div><p class="kicker"><span class="pulse"></span>${WK[d.getDay()].toLowerCase()} · ${MON[d.getMonth()].toLowerCase()} ${d.getDate()} · desk</p><h1>${head}</h1></div>
-    <div class="acts"><button class="btn audbtn" type="button" data-act="audible">${BOT(20)}Ask Audible</button><button class="btn go" type="button" data-act="quick">Quick update</button></div></div>
+    <div class="acts"><button class="btn go" type="button" data-act="quick">Quick update</button></div></div>
   <div class="kpis">
     ${kpi('in the portal', inPortal, by('considering') + ' still deciding', 'hot')}
     ${kpi('visits next 7 days', visits, upcoming.filter(k => k.k === 'game').length + ' games this week')}
@@ -401,7 +401,7 @@ function vPortal() {
     </section>`;
   }).join('');
   const rows = college.map(a => { const m = matches(a)[0]; return { a, m, days: a.portal?.entered != null ? -a.portal.entered : null, visits: a.schools.filter(x => isVisit(x.s)).length, offers: a.schools.filter(x => x.s === 'offer').length }; });
-  return `<div class="pagehead"><div><p class="kicker">transfer portal · ${college.length} college athletes</p><h1>Portal <em>board.</em></h1></div><div class="acts"><button class="btn" type="button" data-act="add-athlete">Add athlete</button></div></div>
+  return `<div class="pagehead"><div><p class="kicker">transfer portal · ${college.length} college athletes</p><h1>Portal <em>board.</em></h1></div><div class="acts">${audBtn('portal', 'Ask about the portal')}<button class="btn" type="button" data-act="add-athlete">Add athlete</button></div></div>
   <div class="window">${block}</div>
   <div class="board">${cols4}</div>
   ${panel('Portal tracker', '<span class="mono">every college athlete</span>', `<div class="scroll"><table class="stacked"><thead><tr><th>athlete</th><th>stage</th><th>days in</th><th>visits</th><th>offers</th><th>top match</th><th>agent</th></tr></thead><tbody>
@@ -417,7 +417,7 @@ function vAthletes() {
   list.sort(sorters[rosterSort] || sorters.last);
   const th = (k, t) => `<th><button class="sort${rosterSort === k ? ' on' : ''}" data-sort="${k}" type="button">${t}</button></th>`;
   const lv = l => A.filter(a => a.lvl === l).length;
-  return `<div class="pagehead"><div><p class="kicker">${pl(A.length, 'athlete')} · ${lv('college')} college · ${lv('hs')} high school</p><h1>The <em>roster.</em></h1></div><div class="acts"><button class="btn" type="button" data-act="add-athlete">Add athlete</button></div></div>
+  return `<div class="pagehead"><div><p class="kicker">${pl(A.length, 'athlete')} · ${lv('college')} college · ${lv('hs')} high school</p><h1>The <em>roster.</em></h1></div><div class="acts">${audBtn('Who needs a check-in?', 'Who needs a check-in?')}<button class="btn" type="button" data-act="add-athlete">Add athlete</button></div></div>
   <div class="dash">
     ${panel('By level', '', donut([{ label: 'College', value: lv('college'), color: 'var(--lime)' }, { label: 'High school', value: lv('hs'), color: 'var(--amber)' }, { label: 'Pro', value: lv('pro'), color: 'var(--blue)' }]), 's4 dn')}
     ${panel('Social score', '<span class="mono">top athletes</span>', hbars(A.filter(a => a.score).sort((x, y) => y.score.score - x.score.score).slice(0, 5).map(a => ({ label: fullName(a), href: '#a-' + a.id, value: a.score.score, color: 'var(--lime)' })), { max: 100 }), 's4')}
@@ -441,7 +441,7 @@ const schoolTable = a => a.schools.length ? `<div class="scroll"><table><thead><
 function vRecruiting() {
   const hs = A.filter(a => a.lvl === 'hs');
   const off = a => a.schools.filter(x => ['offer', 'official_visit', 'unofficial_visit', 'committed', 'signed'].includes(x.s)).length;
-  return `<div class="pagehead"><div><p class="kicker">${pl(hs.length, 'prospect')} · ${pl(hs.reduce((n, a) => n + off(a), 0), 'offer')} between them</p><h1>High school <em>recruiting.</em></h1></div><div class="acts"><button class="btn" type="button" data-act="add-athlete">Add prospect</button></div></div>
+  return `<div class="pagehead"><div><p class="kicker">${pl(hs.length, 'prospect')} · ${pl(hs.reduce((n, a) => n + off(a), 0), 'offer')} between them</p><h1>High school <em>recruiting.</em></h1></div><div class="acts">${audBtn('What\'s this week?', 'Ask about visits')}<button class="btn" type="button" data-act="add-athlete">Add prospect</button></div></div>
   <div class="dash">
     ${panel('Offers by athlete', '', hbars(hs.map(a => ({ label: fullName(a), href: '#a-' + a.id, value: off(a), color: 'var(--amber)' }))), 's6')}
     ${panel('Class breakdown', '', donut([...new Set(hs.map(a => a.cls))].sort().map((c, i) => ({ label: 'Class of ' + (c || '?'), value: hs.filter(a => a.cls === c).length, color: ['var(--lime)', 'var(--amber)', 'var(--blue)', 'var(--coral)'][i % 4] }))), 's6 dn')}
@@ -458,7 +458,7 @@ function vProspects() {
   const srcs = [...new Set(PROSPECTS.map(p => p.referral_source || 'Other'))];
   const conv = PROSPECTS.length ? Math.round(PROSPECTS.filter(p => p.stage === 'signed').length / PROSPECTS.length * 100) : 0;
   const due = PROSPECTS.filter(p => p.next_step_on && !['signed', 'passed'].includes(p.stage) && offset(p.next_step_on) <= 0).length;
-  return `<div class="pagehead"><div><p class="kicker">referrals and leads · ${act.length} in the pipeline</p><h1>Prospect <em>pipeline.</em></h1></div><div class="acts"><button class="btn go" type="button" data-act="add-prospect">Add prospect</button></div></div>
+  return `<div class="pagehead"><div><p class="kicker">referrals and leads · ${act.length} in the pipeline</p><h1>Prospect <em>pipeline.</em></h1></div><div class="acts">${audBtn('prospects', 'Who to follow up with')}<button class="btn go" type="button" data-act="add-prospect">Add prospect</button></div></div>
   <div class="kpis k4">
     ${kpi('in the pipeline', act.filter(p => p.stage !== 'signed').length, '', 'hot')}
     ${kpi('meetings set', PROSPECTS.filter(p => p.stage === 'meeting').length, '')}
@@ -480,7 +480,7 @@ function vDeals() {
   const live = all.filter(d => d.s === 'active' || d.s === 'signed'), pipe = all.filter(d => d.s === 'negotiating' || d.s === 'lead');
   const ending = live.filter(d => d.end != null && d.end >= 0 && d.end <= 30), sum = l => l.reduce((n, d) => n + (d.v || 0), 0), m = canMoney();
   const byA = A.map(a => ({ label: fullName(a), href: '#a-' + a.id, value: a.deals.filter(d => d.s === 'active' || d.s === 'signed').reduce((n, d) => n + (d.v || 0), 0), color: 'var(--lime)' })).filter(x => x.value).sort((x, y) => y.value - x.value);
-  return `<div class="pagehead"><div><p class="kicker">${pl(live.length, 'live deal')} · ${pipe.length} in negotiation · ${ending.length} ending in 30 days</p><h1>Deals & <em>business.</em></h1></div><div class="acts">${m ? '<button class="btn" type="button" data-act="add-deal">Add deal</button>' : ''}</div></div>
+  return `<div class="pagehead"><div><p class="kicker">${pl(live.length, 'live deal')} · ${pipe.length} in negotiation · ${ending.length} ending in 30 days</p><h1>Deals & <em>business.</em></h1></div><div class="acts">${canMoney() ? audBtn('deals ending', 'What deals end soon?') : ''}${m ? '<button class="btn" type="button" data-act="add-deal">Add deal</button>' : ''}</div></div>
   ${m ? `<div class="kpis k4">${kpi('live deal value', money0(sum(live)), pl(live.length, 'deal'), 'hot')}${kpi('in negotiation', money0(sum(pipe)), pl(pipe.length, 'deal'))}${kpi('ending in 30 days', ending.length, ending.map(d => d.b).slice(0, 2).join(', '))}${kpi('athletes with a deal', new Set(live.map(d => d.a.id)).size, 'of ' + A.length)}</div>
     <div class="dash">${panel('Live value by athlete', '', hbars(byA.slice(0, 6), { fmt: money0 }), 's7')}${panel('Deals by stage', '', donut(['lead', 'negotiating', 'signed', 'active', 'completed'].map(s => ({ label: cap(s), value: all.filter(d => d.s === s).length, color: dealCol(s) })).map((p, i) => i === 0 ? { ...p, color: 'rgba(255,255,255,.28)' } : p)), 's5 dn')}</div>`
     : `<div class="lock">${lockIcon()}Deal amounts are hidden for your role. You can still see every brand, stage and end date.</div>`}
@@ -506,7 +506,7 @@ function vContracts() {
   const ending = signed.filter(k => { const e = offset(k.end_date); return e != null && e >= 0 && e <= 60; });
   const list = CONTRACTS.filter(vaultMatch);
   const groups = A.map(a => ({ a, ks: list.filter(k => k.athlete_id === a.id) })).filter(g => g.ks.length);
-  return `<div class="pagehead"><div><p class="kicker">every agreement with Legacy and every NIL deal, in one place</p><h1>Contract <em>vault.</em></h1></div><div class="acts"><button class="btn go" type="button" data-act="add-contract">Add to vault</button></div></div>
+  return `<div class="pagehead"><div><p class="kicker">every agreement with Legacy and every NIL deal, in one place</p><h1>Contract <em>vault.</em></h1></div><div class="acts">${audBtn('deals ending', 'What ends soon?')}<button class="btn go" type="button" data-act="add-contract">Add to vault</button></div></div>
   <div class="kpis k4">${kpi('in the vault', CONTRACTS.length, CONTRACTS.filter(k => k.file_path).length + ' with files', 'hot')}${kpi('signed with Legacy', CONTRACTS.filter(k => LEGACYK(k) && k.status === 'signed').length, 'of ' + A.length + ' athletes')}${kpi('NIL and brand', CONTRACTS.filter(k => !LEGACYK(k)).length, money0(CONTRACTS.filter(k => !LEGACYK(k) && k.status === 'signed').reduce((n, k) => n + (k.value_cents || 0) / 100, 0)) + ' signed value')}${kpi('ending in 60 days', ending.length, ending.map(k => k.counterparty).slice(0, 2).join(', '), ending.length ? 'bad' : '')}</div>
   <div class="chips">${VF.map(([k, t]) => `<button class="chip${vaultF === k ? ' on' : ''}" data-vf="${k}" type="button">${t}</button>`).join('')}</div>
   ${groups.length ? `<div class="vault">${groups.map(g => `<section class="panel"><header><a class="who" href="#a-${g.a.id}">${AV(g.a, 'sm')}<h2>${esc(fullName(g.a))}</h2></a><div class="pr"><span class="mono">${pl(g.ks.length, 'document')}</span></div></header><div class="pb">${contractTable(g.ks, false)}</div></section>`).join('')}</div>` : empty(CONTRACTS.length ? 'Nothing matches this filter.' : 'The vault is empty. Add each athlete\'s Legacy agreement and their NIL contracts with "Add to vault".')}
@@ -549,7 +549,7 @@ function statsTab(a) {
 
 function vContent() {
   const pend = MEDIA.filter(m => m.status === 'new');
-  return `<div class="pagehead"><div><p class="kicker">posts, media and partner uploads</p><h1>Content <em>studio.</em></h1></div><div class="acts"><button class="btn go" type="button" data-act="new-post">New post</button></div></div>
+  return `<div class="pagehead"><div><p class="kicker">posts, media and partner uploads</p><h1>Content <em>studio.</em></h1></div><div class="acts">${audBtn('Brief me', 'Ask Audible')}<button class="btn go" type="button" data-act="new-post">New post</button></div></div>
   <div class="kpis k4">${kpi('waiting for review', pend.length, 'partner uploads', pend.length ? 'hot' : '')}${kpi('posts queued', QUEUE.filter(q => q.status !== 'posted').length, QUEUE.filter(q => q.status === 'scheduled').length + ' scheduled')}${kpi('posts this month', A.reduce((n, a) => n + a.posts.filter(p => offset(p.posted_on) >= -30).length, 0), 'across all athletes')}${kpi('total reach', kfmt(A.reduce((n, a) => n + (a.score?.followers || 0), 0)), '')}</div>
   <div class="dash">
     ${panel('Post queue', '', queueTable(QUEUE, true), 's7')}
@@ -579,7 +579,7 @@ function vTasks() {
   if (tfilter === 'mine') list = list.filter(t => t.who === me.id); else if (PEOPLE[tfilter]) list = list.filter(t => t.who === tfilter);
   const groups = [['Overdue', list.filter(t => !t.done && t.due != null && t.due < 0)], ['Today', list.filter(t => !t.done && t.due === 0)], ['This week', list.filter(t => !t.done && t.due > 0 && t.due <= 7)], ['Later', list.filter(t => !t.done && (t.due == null || t.due > 7))], ['Finished', list.filter(t => t.done)]].filter(g => g[1].length);
   const open = TASKS.filter(t => !t.done), late = open.filter(t => t.due != null && t.due < 0).length;
-  return `<div class="pagehead"><div><p class="kicker">${open.length} open across the team · <span style="color:${late ? 'var(--red)' : 'inherit'}">${late} overdue</span></p><h1>Tasks.</h1></div><div class="acts"><button class="btn go" type="button" data-act="add-task">New task</button></div></div>
+  return `<div class="pagehead"><div><p class="kicker">${open.length} open across the team · <span style="color:${late ? 'var(--red)' : 'inherit'}">${late} overdue</span></p><h1>Tasks.</h1></div><div class="acts">${audBtn('What\'s overdue?', 'What\'s overdue?')}<button class="btn go" type="button" data-act="add-task">New task</button></div></div>
   <div class="dash">${panel('Open by person', '', hbars(people.map(p => ({ label: p.name, value: open.filter(t => t.who === p.id).length, color: open.some(t => t.who === p.id && t.due != null && t.due < 0) ? 'var(--red)' : 'var(--ink)' }))), 's6')}${panel('Due over the next 7 days', '', cols(Array.from({ length: 7 }, (_, i) => ({ label: i === 0 ? 'today' : WK[D(i).getDay()].toLowerCase(), value: open.filter(t => t.due === i).length, hi: i === 0 }))), 's6')}</div>
   <div class="chips mt">${chips}</div>
   <div class="dash">${groups.map(([g, l]) => panel(g === 'Overdue' ? '<span style="color:var(--red)">Overdue</span>' : g, `<span class="mono">${l.length}</span>`, l.sort((a, b) => (a.due ?? 999) - (b.due ?? 999)).map(t => taskRow(t)).join(''), 's12')).join('') || empty('No tasks here.')}</div>`;
@@ -600,7 +600,7 @@ function vCalendar() {
     cells.push(`<div class="cd${off === 0 ? ' now' : ''}${off < 0 ? ' past' : ''}"><span class="cn">${dd}</span>${list.slice(0, 3).map(k => `<a class="ce" ${k.a ? `href="#a-${k.a}"` : ''} style="--c:${KCOL[k.k] || 'var(--grey)'}" title="${esc(k.t)}">${esc(k.t)}</a>`).join('')}${list.length > 3 ? `<span class="mono">+${list.length - 3} more</span>` : ''}</div>`);
   }
   const up = ev.filter(k => k.d >= 0).sort((a, b) => a.d - b.d).slice(0, 14);
-  return `<div class="pagehead"><div><p class="kicker">games, visits, portal windows, birthdays, deals and follow-ups</p><h1>The <em>calendar.</em></h1></div><div class="acts"><button class="btn go" type="button" data-act="add-date">Add event</button></div></div>
+  return `<div class="pagehead"><div><p class="kicker">games, visits, portal windows, birthdays, deals and follow-ups</p><h1>The <em>calendar.</em></h1></div><div class="acts">${audBtn('What\'s this week?', 'What\'s this week?')}<button class="btn go" type="button" data-act="add-date">Add event</button></div></div>
   <div class="chips">${types.map(t => `<button class="chip${calTypes.has(t) ? ' on' : ''}" data-ctype="${t}" type="button"><span class="dot" style="background:${KCOL[t]};margin-right:6px"></span>${KLABEL[t]}</button>`).join('')}</div>
   <div class="dash">
     ${panel(`${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][m]} <em>${y}</em>`, '<button class="btn sm" type="button" data-cal="-1">←</button><button class="btn sm" type="button" data-cal="0">Today</button><button class="btn sm" type="button" data-cal="1">→</button>', `<div class="cal"><div class="cw">${WK.map(w => `<span>${w.toLowerCase()}</span>`).join('')}</div><div class="cg">${cells.join('')}</div></div>`, 's8')}
@@ -794,12 +794,12 @@ function openAudible(prefill) { $('audible').classList.add('open'); document.bod
 const NAV = [['Overview', [['desk', 'Desk'], ['calendar', 'Calendar'], ['tasks', 'Tasks']]], ['Athletes', [['portal', 'Transfer portal'], ['athletes', 'Roster'], ['recruiting', 'Recruiting'], ['prospects', 'Prospects']]], ['Business', [['deals', 'Deals'], ['contracts', 'Contract vault'], ['content', 'Content']]], ['Admin', [['team', 'Team']]]];
 const ROUTES = NAV.flatMap(g => g[1].map(x => x[0]));
 const BOT = (sz = 24, cls = '') => `<svg class="bot ${cls}" width="${sz}" height="${sz}" viewBox="0 0 48 48" aria-hidden="true"><line x1="24" y1="5" x2="24" y2="12" stroke="#c8ff3d" stroke-width="2.4" stroke-linecap="round"/><circle cx="24" cy="4.5" r="3" fill="#c8ff3d"/><path d="M4 27C8 13.5 40 13.5 44 27C40 40.5 8 40.5 4 27Z" fill="#c8ff3d"/><path d="M17.5 18.6H30.5M20 16.8V20.4M23 16.6V20.6M26 16.6V20.6M29 16.8V20.4" stroke="#0b0b0c" stroke-width="1.8" stroke-linecap="round"/><rect x="12" y="23" width="24" height="9" rx="4.5" fill="#0b0b0c"/><circle class="eye" cx="18.5" cy="27.5" r="2.3" fill="#c8ff3d"/><circle class="eye" cx="29.5" cy="27.5" r="2.3" fill="#c8ff3d"/><path d="M21 35.2H27" stroke="#0b0b0c" stroke-width="1.8" stroke-linecap="round"/></svg>`;
+const audBtn = (q, label = 'Ask Audible') => `<button class="btn audbtn" type="button" data-askd="${esc(q)}">${BOT(18)}${esc(label)}</button>`;
 const MARK = '<svg width="26" height="26" viewBox="0 0 30 30" aria-hidden="true"><path d="M4 3h7v17h12l-3 7H4z" fill="#fff"/><path d="M15 3h11l-4 9h-7z" fill="#c8ff3d"/></svg>';
 function shell() {
   const partner = me.role === 'partner';
   root.innerHTML = `<div class="app${partner ? ' solo' : ''}">
-  ${partner ? '' : `<aside class="side"><a class="logo" href="#desk" aria-label="Legacy Sports Advisors">${MARK}<b>Legacy</b><span>arm</span></a><nav id="nav"></nav>
-    <button class="aud" type="button" data-act="audible">${BOT(44)}<span><b>Audible</b><small>your AI play-caller</small></span><span class="pulse"></span></button></aside>`}
+  ${partner ? '' : `<aside class="side"><a class="logo" href="#desk" aria-label="Legacy Sports Advisors">${MARK}<b>Legacy</b><span>arm</span></a><nav id="nav"></nav></aside>`}
   <div class="mainwrap">
   <header class="top">
     ${partner ? `<a class="logo" href="#">${MARK}<b>Legacy</b><span>partners</span></a>` : `<div class="search">
