@@ -504,3 +504,4 @@ a.ce[href]:hover{background:color-mix(in srgb,var(--c) 28%,transparent)}
 .sgrid b{display:block;font-family:var(--serif);font-weight:400;font-size:24px;line-height:1.1;margin-top:2px}
 .links{display:flex;flex-wrap:wrap;gap:8px;padding:12px 0}
 @media (max-width:760px){.ahero{flex-direction:column;align-items:flex-start;gap:18px}.av.xl{width:88px;height:88px}}
+.side nav a.ext{color:var(--mute)}.side nav a.ext i{background:transparent;color:#6fb4f0;font-family:var(--sans);font-size:12px}.side nav a.ext:hover{color:var(--ink)}

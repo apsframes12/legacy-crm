@@ -1,7 +1,7 @@
 // Legacy ARM · Athlete Relationship Management
 // Plain JavaScript, no build step. Data and logins come from Supabase;
 // every table is protected by row-level security on the server.
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import { SUPABASE_URL, SUPABASE_KEY, PF_URL } from './config.js?v=12';
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
@@ -116,9 +116,10 @@ async function load() {
       schools: recruiting.filter(r => r.athlete_id === a.id).map(r => ({ id: r.id, sid: r.school_id, n: sName(r.school_id), s: r.stage, d: offset(r.visit_date), coach: r.coach_name || '', fit: r.fit_score })),
       deals: deals.filter(d => d.athlete_id === a.id).map(d => ({ id: d.id, b: d.brand, k: DKIND[d.kind] || d.kind, s: d.stage, v: d.value_cents != null ? d.value_cents / 100 : null, end: offset(d.end_date) })),
       contacts: contacts.filter(c => c.athlete_id === a.id).map(c => ({ n: c.name, r: c.relationship || '', p: c.phone || c.email || '' })),
-      fit: fit.filter(f => f.athlete_id === a.id).map(f => ({ sid: f.school_id, n: sName(f.school_id), overall: f.overall, scores: f.scores || {} })).sort((x, y) => (y.overall || 0) - (x.overall || 0)),
+      fit: fit.filter(f => f.athlete_id === a.id).map(f => ({ sid: f.school_id, n: sName(f.school_id), overall: f.overall, scores: f.scores || {}, src: f.source || 'manual', note: f.notes || '' })).sort((x, y) => (y.overall || 0) - (x.overall || 0)),
       social: accounts,
       posts: posts.filter(x => x.athlete_id === a.id), photo: a.photo_path || null,
+      pf: a.pf_athlete_id ? { id: a.pf_athlete_id, at: a.pf_synced_at, sum: a.pf_summary || {} } : null,
       stats: stats.filter(x => x.athlete_id === a.id),
       partners: partners.filter(x => x.athlete_id === a.id).map(x => x.profile_id)
     };
@@ -358,7 +359,7 @@ function vDesk() {
     ${kpi('total social reach', kfmt(reach), A.filter(a => a.score).length + ' athletes tracked')}
   </div>
   <form class="audbar" id="audbar">${BOT(52, 'big')}<div class="abt"><b>Audible</b><span>Your play-caller. Ask about any athlete, school, deal or what's due.</span></div>
-    <div class="abin"><input id="audq" placeholder="Try: best schools for ${esc(A[0]?.first || 'Davonta')}" autocomplete="off" aria-label="Ask Audible"><button class="btn go" type="submit">Ask</button></div>
+    <div class="abin"><input id="audq" placeholder="Try: best schools for ${esc(A[0]?.first || 'a player')}" autocomplete="off" aria-label="Ask Audible"><button class="btn go" type="submit">Ask</button></div>
     <div class="abchips">${['Brief me', 'Who needs a check-in?', 'What\'s this week?'].map(x => `<button class="chip" type="button" data-askd="${esc(x)}">${esc(x)}</button>`).join('')}</div></form>
   <div class="dash">
     ${panel('Portal pipeline', '<a class="mono" href="#portal">board →</a>', stackbar(STAGES.map(s => ({ label: s.t, value: by(s.k), color: s.k === 'considering' ? 'rgba(255,255,255,.28)' : s.c })))
@@ -646,11 +647,20 @@ function journey(a) {
   }
   return `<div class="flow">${nodes.map((x, i) => (i ? `<span class="wire${/node next/.test(x) ? ' dash' : ''}"></span>` : '') + x).join('')}</div>`;
 }
-const FITLAB = { scheme: 'Scheme fit', depth_need: 'Depth chart need', playing_time: 'Playing time', academics: 'Academics', nil_market: 'NIL market', distance: 'Distance from home' };
+const FITLAB = { roster: 'Roster opportunity', development: 'Development', recruiting: 'Recruiting interest', priorities: 'Athlete priorities', scheme: 'Scheme fit', archetype: 'Archetype need', academic: 'Academics', geo: 'Distance', depth_need: 'Depth chart need', playing_time: 'Playing time', academics: 'Academics', nil_market: 'NIL market', distance: 'Distance from home' };
+const pfLink = (a, h) => PF_URL + '#' + h;
 function fitReport(a) {
-  if (!a.fit.length) return empty('No ProgramFit report yet. Add scores with "Add fit" or run ProgramFit.');
-  const keys = Object.keys(FITLAB);
-  return `<div class="scroll"><table class="fit"><thead><tr><th>school</th><th>overall</th>${keys.map(k => `<th>${FITLAB[k].toLowerCase()}</th>`).join('')}</tr></thead><tbody>${a.fit.map(f => `<tr><td><div class="nm">${esc(f.n)}</div></td><td><span class="score${f.overall >= 85 ? ' hi' : ''}">${f.overall ?? '–'}</span></td>${keys.map(k => { const v = f.scores?.[k]; return `<td>${v != null ? `<div class="fbar"><i style="width:${v}%;background:${v >= 85 ? 'var(--lime)' : v >= 70 ? 'var(--ink)' : 'var(--amber)'}"></i></div><span class="mono">${v}</span>` : '<span class="mono">–</span>'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
+  if (!a.fit.length) return empty('No ProgramFit report yet. Run ProgramFit, or add scores with "Add fit".');
+  const keys = Object.keys(FITLAB).filter(k => a.fit.some(f => f.scores?.[k] != null)).slice(0, 7);
+  return `<div class="scroll"><table class="fit"><thead><tr><th>school</th><th>overall</th>${keys.map(k => `<th>${FITLAB[k].toLowerCase()}</th>`).join('')}</tr></thead><tbody>${a.fit.map(f => `<tr><td><div class="nm">${esc(f.n)}</div>${f.src === 'programfit' && f.note ? `<small class="mono">${esc(f.note.toLowerCase())}</small>` : ''}</td><td><span class="score${f.overall >= 85 ? ' hi' : ''}">${f.overall ?? '–'}</span></td>${keys.map(k => { const v = f.scores?.[k]; return `<td>${v != null ? `<div class="fbar"><i style="width:${v}%;background:${v >= 85 ? 'var(--lime)' : v >= 70 ? 'var(--ink)' : 'var(--amber)'}"></i></div><span class="mono">${v}</span>` : '<span class="mono">–</span>'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+function pfPanel(a) {
+  const run = `<a class="btn sm go" href="${pfLink(a, 'legacy=' + a.id)}">${a.pf ? 'Run again' : 'Run ProgramFit'}</a>`;
+  if (!a.pf) return panel('ProgramFit', run, empty('No run synced yet. Run ProgramFit for ' + esc(a.first) + ' and the school fits land here.'), 's12');
+  const s = a.pf.sum || {}, top = s.top || [], c = s.counts || {};
+  return panel('ProgramFit', `<a class="btn sm" href="${pfLink(a, 'results:' + encodeURIComponent(a.pf.id))}">Open full report</a>${run}`,
+    `<div class="kpis k4 inner">${kpi('top fit', top[0] ? top[0].fit : '–', top[0] ? top[0].name : '', 'hot')}${kpi('schools recommended', c.recommended ?? top.length, c.evaluated ? 'of ' + c.evaluated + ' checked' : '')}${kpi('last run', s.runAt ? stamp(s.runAt) : '–', s.trigger ? String(s.trigger).toLowerCase() : '')}${kpi('synced', a.pf.at ? stamp(a.pf.at) : '–', (s.archetypes || []).join(', ').toLowerCase())}</div>
+    ${top.length ? hbars(top.slice(0, 8).map(t => ({ label: t.name + (t.level ? ' · ' + t.level : ''), value: Math.round(t.fit), color: t.fit >= 75 ? 'var(--lime)' : t.fit >= 60 ? 'var(--ink)' : 'var(--amber)' }))) : ''}`, 's12');
 }
 function matchList(a) {
   const ms = matches(a).slice(0, 6);
@@ -697,7 +707,8 @@ async function vAthlete(a) {
   if (ptab === 'fit') body = `<div class="dash">
       ${panel('Recommended schools', '<span class="mono">ProgramFit + staff intel</span>', matchList(a), 's7')}
       ${panel(a.lvl === 'hs' ? 'Offers & visits' : 'Schools in play', '<button class="btn sm" type="button" data-act="add-school">Add school</button>', schoolTable(a), 's5')}
-      ${panel('ProgramFit report', '<button class="btn sm" type="button" data-act="add-fit">Add fit</button>', fitReport(a), 's12')}</div>`;
+      ${pfPanel(a)}
+      ${panel('School fit scores', '<button class="btn sm" type="button" data-act="add-fit">Add fit</button>', fitReport(a), 's12')}</div>`;
   else if (ptab === 'social') body = socialBlock(a) + `<div class="dash mt">
       ${panel('Feed', '<button class="btn sm" type="button" data-act="add-post-log">Log post</button>', feed(a), 's5')}
       ${panel('Post queue', '<button class="btn sm go" type="button" data-act="new-post-a">New post</button>', queueTable(q, false), 's7')}
@@ -730,7 +741,7 @@ async function vAthlete(a) {
         <div>agent<b>${esc(pname(a.agent))}</b></div>
         ${s ? `<div>portal<b>${stage(s.k)}</b></div>` : ''}
       </div></div></div>
-    <div class="acts"><button class="btn go" type="button" data-act="add-update">Add update</button><button class="btn" type="button" data-act="log-contact">Log contact</button><button class="btn" type="button" data-act="add-task-a">Add task</button><button class="btn audbtn" type="button" data-act="audible-a">${BOT(18)}Ask Audible</button><button class="btn" type="button" data-act="edit-athlete">Edit</button></div>
+    <div class="acts"><button class="btn go" type="button" data-act="add-update">Add update</button><button class="btn" type="button" data-act="log-contact">Log contact</button><a class="btn" href="${pfLink(a, a.pf ? 'results:' + encodeURIComponent(a.pf.id) : 'legacy=' + a.id)}">${a.pf ? 'ProgramFit report' : 'Run ProgramFit'}</a><button class="btn" type="button" data-act="add-task-a">Add task</button><button class="btn audbtn" type="button" data-act="audible-a">${BOT(18)}Ask Audible</button><button class="btn" type="button" data-act="edit-athlete">Edit</button></div>
   </section>
   <div class="tabs" role="tablist">${tabs.map(([k, t]) => `<button type="button" role="tab" class="${ptab === k ? 'on' : ''}" data-tab="${k}" aria-selected="${ptab === k}">${t}${k === 'contracts' && m && kcs.length ? `<i>${kcs.length}</i>` : k === 'social' && med.filter(x => x.status === 'new').length ? `<i>${med.filter(x => x.status === 'new').length}</i>` : ''}</button>`).join('')}</div>
   ${body}`;
@@ -757,6 +768,11 @@ function audibleAnswer(raw) {
   const link = x => `<a href="#a-${x.id}">${esc(fullName(x))}</a>`;
   if (/^(help|what can you do|\?)$/.test(q)) return 'I read everything in Legacy ARM. Try: <b>brief me</b>, <b>who needs a check-in</b>, <b>best schools for Marcus</b>, <b>tell me about Jalen</b>, <b>what\'s overdue</b>, <b>deals ending</b>, <b>prospects</b>, <b>what\'s this week</b>, or start with <b>log</b> to file a quick update.';
   if (/^log |^note |^update /.test(q)) { setTimeout(() => { closeAudible(); openLog(raw.replace(/^(log|note|update)\s+/i, '')); readNote(); }, 50); return 'Opening a quick update with that note so you can check it before it files.'; }
+  if (a && /(programfit|program fit|run)/.test(q)) {
+    if (!a.pf) return `${link(a)} has no ProgramFit run synced yet. <a href="${pfLink(a, 'legacy=' + a.id)}">Run ProgramFit</a> and the school fits land on the Recruiting & fit tab.`;
+    const t = (a.pf.sum?.top || []).slice(0, 3);
+    return `${link(a)}'s last ProgramFit run (${stamp(a.pf.sum?.runAt || a.pf.at)}) puts ${t.map(x => `<b>${esc(x.name)}</b> ${Math.round(x.fit)}`).join(', ') || 'no schools'} on top. <a href="${pfLink(a, 'results:' + encodeURIComponent(a.pf.id))}">Open the full report</a>.`;
+  }
   if (a && /(school|match|fit|where|best)/.test(q)) {
     const ms = matches(a).slice(0, 3);
     return ms.length ? `Best fits for ${link(a)}:<ol>${ms.map(m => `<li><b>${esc(m.n)}</b> · ${m.total} <span class="mono">${esc(m.why.slice(0, 3).join(', '))}</span></li>`).join('')}</ol>${ms[0].hasFit ? '' : 'Some of these have no ProgramFit scores yet, so they lean on staff intel.'}` : `I don't have ProgramFit scores or staff intel for ${link(a)}'s options yet.`;
@@ -851,7 +867,7 @@ async function render() {
   if (a && a.id !== lastAth) { ptab = 'overview'; lastAth = a.id; }
   const route = a ? (a.lvl === 'hs' ? 'recruiting' : a.lvl === 'pro' ? 'athletes' : 'portal') : (ROUTES.includes(h) ? h : 'desk');
   const badge = { portal: A.filter(x => x.lvl === 'college' && ['entered', 'visiting'].includes(x.portal?.stage)).length, tasks: TASKS.filter(t => t.who === me.id && !t.done).length, prospects: PROSPECTS.filter(p => p.next_step_on && !['signed', 'passed'].includes(p.stage) && offset(p.next_step_on) <= 0).length, content: MEDIA.filter(m => m.status === 'new').length, team: Object.values(PEOPLE).filter(p => p.role === 'pending').length };
-  $('nav').innerHTML = NAV.map(([g, items]) => `<div class="ng"><span class="mono">${g.toLowerCase()}</span>${items.filter(([k]) => k !== 'contracts' || canMoney()).map(([k, t]) => `<a href="#${k}" class="${k === route ? 'on' : ''}">${t}${badge[k] ? `<i>${badge[k]}</i>` : ''}</a>`).join('')}</div>`).join('');
+  $('nav').innerHTML = NAV.map(([g, items]) => `<div class="ng"><span class="mono">${g.toLowerCase()}</span>${items.filter(([k]) => k !== 'contracts' || canMoney()).map(([k, t]) => `<a href="#${k}" class="${k === route ? 'on' : ''}">${t}${badge[k] ? `<i>${badge[k]}</i>` : ''}</a>`).join('')}${g === 'Athletes' ? `<a href="${PF_URL}" class="ext">ProgramFit<i>↗</i></a>` : ''}</div>`).join('');
   const seq = ++renderSeq;
   const html = a ? await vAthlete(a) : ({ desk: vDesk, portal: vPortal, athletes: vAthletes, recruiting: vRecruiting, prospects: vProspects, deals: vDeals, contracts: vContracts, content: vContent, tasks: vTasks, calendar: vCalendar, team: vTeam })[route]();
   if (seq === renderSeq) { $('view').innerHTML = html; loadThumbs(); loadAvatars(); }
