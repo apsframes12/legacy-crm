@@ -423,7 +423,7 @@ function vAthletes() {
   list.sort(sorters[rosterSort] || sorters.last);
   const th = (k, t) => `<th><button class="sort${rosterSort === k ? ' on' : ''}" data-sort="${k}" type="button">${t}</button></th>`;
   const lv = l => A.filter(a => a.lvl === l).length;
-  return `<div class="pagehead"><div><p class="kicker">${pl(A.length, 'athlete')} · ${lv('college')} college · ${lv('hs')} high school</p><h1>The <em>roster.</em></h1></div><div class="acts">${audBtn('Who needs a check-in?', 'Who needs a check-in?')}<button class="btn" type="button" data-act="add-athlete">Add athlete</button></div></div>
+  return `<div class="rosterpage"><div class="pagehead"><div><p class="kicker">${pl(A.length, 'athlete')} · ${lv('college')} college · ${lv('hs')} high school</p><h1>The <em>roster.</em></h1></div><div class="acts">${audBtn('Who needs a check-in?', 'Who needs a check-in?')}<button class="btn" type="button" data-act="add-athlete">Add athlete</button></div></div>
   <div class="dash">
     ${panel('By level', '', donut([{ label: 'College', value: lv('college'), color: 'var(--lime)' }, { label: 'High school', value: lv('hs'), color: 'var(--amber)' }, { label: 'Pro', value: lv('pro'), color: 'var(--blue)' }]), 's4 dn')}
     ${panel('Social score', '<span class="mono">top athletes</span>', hbars(A.filter(a => a.score).sort((x, y) => y.score.score - x.score.score).slice(0, 5).map(a => ({ label: fullName(a), href: '#a-' + a.id, value: a.score.score, color: 'var(--lime)' })), { max: 100 }), 's4')}
@@ -439,7 +439,7 @@ function vAthletes() {
       <td>${a.lvl === 'hs' ? 'HS' + (a.cls ? ' · ' + a.cls : '') : a.lvl === 'pro' ? 'Pro' : 'College' + (a.elig != null ? ' · ' + yrs(a.elig) : '')}</td><td>${esc(a.school)}</td><td>${status}</td>
       <td>${a.score ? `<span class="score">${a.score.score}</span> <span class="mono">${kfmt(a.score.followers)}</span>` : '<span class="mono">–</span>'}</td>
       <td style="color:${quiet(a) ? 'var(--red)' : 'inherit'}">${contactTxt(a)}</td><td class="mono">${TASKS.filter(t => !t.done && t.a === a.id).length}</td></tr>`;
-  }).join('')}</tbody></table></div></div>` : empty('No athletes yet. Add your first one.')}`;
+  }).join('')}</tbody></table></div></div>` : empty('No athletes yet. Add your first one.')}</div>`;
 }
 
 const schoolTable = a => a.schools.length ? `<div class="scroll"><table><thead><tr><th>school</th><th>stage</th><th>date</th><th>contact</th><th>fit</th></tr></thead><tbody>${a.schools.map(x => { const f = a.fit.find(y => y.sid === x.sid); return `<tr><td>${esc(x.n)}</td><td>${st(RCOL[x.s] || 'var(--grey)', RSTAGE[x.s] || x.s)}</td><td class="mono">${x.d == null ? '' : fmt(x.d).toLowerCase()}</td><td style="color:var(--mute)">${esc(x.coach)}</td><td class="mono">${f?.overall ?? x.fit ?? ''}</td></tr>`; }).join('')}</tbody></table></div>` : empty('No schools yet.');
@@ -835,7 +835,9 @@ function shell() {
     <div class="menu" id="menu"><div class="who"><b>${esc(me.full_name)}</b><span class="mono">${esc(me.role)} · ${esc(me.email || '')}</span></div><button type="button" id="signout">Sign out</button></div>
   </header>
   <main class="view" id="view"></main></div></div>
-  ${partner ? '' : `<button class="fab" type="button" id="fab" aria-label="Ask Audible">${BOT(36)}<span>Ask Audible</span></button>`}
+  ${partner ? '' : `<button class="fab" type="button" id="fab" aria-label="Ask Audible">${BOT(36)}<span>Ask Audible</span></button>
+  <nav class="tabbar" id="tabbar" aria-label="Main"></nav>
+  <div class="moresheet" id="moresheet" aria-hidden="true"><div class="msback" data-mclose></div><div class="mspanel" role="dialog" aria-label="All pages"><div class="msgrab"></div><div id="moreitems"></div></div></div>`}
   <aside class="drawer" id="audible" aria-label="Audible assistant"><header>${BOT(46)}<div><b>Audible</b><span class="mono">your play-caller · answers from Legacy ARM</span></div><button class="x" type="button" id="closeaud" aria-label="Close">×</button></header>
     <div class="chatlog" id="chatlog"></div>
     <div class="sugg">${['Brief me', 'Who needs a check-in?', 'What\'s overdue?', 'What\'s this week?', 'Prospects'].map(s => `<button class="chip" type="button" data-ask="${esc(s)}">${esc(s)}</button>`).join('')}</div>
@@ -848,6 +850,12 @@ function shell() {
   $('chatform').onsubmit = e => { e.preventDefault(); const v = $('chatin').value; $('chatin').value = ''; ask(v); };
   $('audible').addEventListener('click', e => { const b = e.target.closest('[data-ask]'); if (b) ask(b.dataset.ask); if (e.target.closest('a[href^="#"]')) closeAudible(); });
   if (!partner) {
+    $('tabbar').addEventListener('click', e => {
+      if (e.target.closest('[data-tabaud]')) { openAudible(''); return; }
+      if (e.target.closest('[data-more]')) { const open = !$('moresheet').classList.contains('open'); $('moresheet').classList.toggle('open', open); $('moresheet').setAttribute('aria-hidden', String(!open)); }
+    });
+    $('moresheet').addEventListener('click', e => { if (e.target.closest('a,[data-mclose]')) { $('moresheet').classList.remove('open'); $('moresheet').setAttribute('aria-hidden', 'true'); } });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') $('moresheet')?.classList.remove('open'); });
     $('openlog').onclick = () => openLog('');
     document.querySelector('.side').addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) ACTIONS[b.dataset.act]?.(); });
     const q = $('q'), res = $('results');
@@ -863,6 +871,25 @@ function shell() {
   }
   bindView($('view'));
 }
+// phone-only bottom tab bar (hidden above 760px wide)
+const TABI = {
+  desk: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
+  portal: '<path d="M4 12h12"/><path d="M12 6l6 6-6 6"/><path d="M20 4v16"/>',
+  athletes: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3.2 3.2 0 0 1 0 6.4"/><path d="M18 14c2 .7 3 2.8 3 6"/>',
+  more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>'
+};
+const tabIcon = k => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TABI[k]}</svg>`;
+function renderTabs(route, badge) {
+  const tb = $('tabbar'); if (!tb) return;
+  const main = ['desk', 'portal', 'athletes'];
+  const label = { desk: 'Desk', portal: 'Portal', athletes: 'Roster' };
+  const moreCount = (badge.tasks || 0) + (badge.prospects || 0) + (badge.content || 0) + (badge.team || 0);
+  const inMore = !main.includes(route);
+  const tab = k => `<a href="#${k}" class="tab${route === k ? ' on' : ''}"${route === k ? ' aria-current="page"' : ''}>${tabIcon(k)}<span>${label[k]}</span>${badge[k] ? `<i>${badge[k]}</i>` : ''}</a>`;
+  tb.innerHTML = tab('desk') + tab('portal') + `<button class="tab aud" type="button" data-tabaud aria-label="Ask Audible">${BOT(34)}</button>` + tab('athletes') +
+    `<button class="tab${inMore ? ' on' : ''}" type="button" data-more aria-label="More pages">${tabIcon('more')}<span>More</span>${moreCount ? `<i>${moreCount}</i>` : ''}</button>`;
+  $('moreitems').innerHTML = NAV.map(([g, items]) => `<div class="msg"><span class="mono">${g.toLowerCase()}</span>${items.filter(([k]) => (k !== 'contracts' || canMoney()) && !main.includes(k)).map(([k, t]) => `<a href="#${k}" class="${k === route ? 'on' : ''}">${t}${badge[k] ? `<i>${badge[k]}</i>` : ''}</a>`).join('')}${g === 'Athletes' ? `<a href="${PF_URL}" class="ext">ProgramFit<i>↗</i></a>` : ''}${g === 'Business' ? `<a href="${STUDIO_URL}" class="ext">Legacy Studio<i>↗</i></a>` : ''}</div>`).join('');
+}
 let renderSeq = 0, lastAth = null;
 async function render() {
   if (!me) return;
@@ -874,6 +901,7 @@ async function render() {
   const route = a ? (a.lvl === 'hs' ? 'recruiting' : a.lvl === 'pro' ? 'athletes' : 'portal') : (ROUTES.includes(h) ? h : 'desk');
   const badge = { portal: A.filter(x => x.lvl === 'college' && ['entered', 'visiting'].includes(x.portal?.stage)).length, tasks: TASKS.filter(t => t.who === me.id && !t.done).length, prospects: PROSPECTS.filter(p => p.next_step_on && !['signed', 'passed'].includes(p.stage) && offset(p.next_step_on) <= 0).length, content: MEDIA.filter(m => m.status === 'new').length, team: Object.values(PEOPLE).filter(p => p.role === 'pending').length };
   $('nav').innerHTML = NAV.map(([g, items]) => `<div class="ng"><span class="mono">${g.toLowerCase()}</span>${items.filter(([k]) => k !== 'contracts' || canMoney()).map(([k, t]) => `<a href="#${k}" class="${k === route ? 'on' : ''}">${t}${badge[k] ? `<i>${badge[k]}</i>` : ''}</a>`).join('')}${g === 'Athletes' ? `<a href="${PF_URL}" class="ext">ProgramFit<i>↗</i></a>` : ''}${g === 'Business' ? `<a href="${STUDIO_URL}" class="ext">Legacy Studio<i>↗</i></a>` : ''}</div>`).join('');
+  renderTabs(route, badge);
   const seq = ++renderSeq;
   const html = a ? await vAthlete(a) : ({ desk: vDesk, portal: vPortal, athletes: vAthletes, recruiting: vRecruiting, prospects: vProspects, deals: vDeals, contracts: vContracts, content: vContent, tasks: vTasks, calendar: vCalendar, team: vTeam })[route]();
   if (seq === renderSeq) { $('view').innerHTML = html; loadThumbs(); loadAvatars(); }
