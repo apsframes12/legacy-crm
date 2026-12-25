@@ -557,3 +557,11 @@ a.ce[href]:hover{background:color-mix(in srgb,var(--c) 28%,transparent)}
 }
 @media (max-width:760px){.drawer{z-index:50}}
 @media (max-width:760px){.tabbar .tab i,.tabbar .tab.on i{background:var(--lime);color:#0b0b0c}.tabbar .tab.on::after,.tabbar a.on::after{display:none}}
+/* athlete header (v21): full width name and facts, action buttons on their own row below */
+.ahead{grid-template-columns:minmax(0,1fr);gap:22px;align-items:start}
+.ahead .acts{justify-content:flex-start}
+.ahero{align-items:center}
+.ahero>div{min-width:0;flex:1}
+.ahead h1{max-width:none}
+.tabs button{flex:none}
+@media (max-width:760px){.ahero{align-items:flex-start}}
