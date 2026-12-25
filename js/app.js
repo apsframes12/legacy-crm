@@ -1,7 +1,7 @@
 // Legacy ARM · Athlete Relationship Management
 // Plain JavaScript, no build step. Data and logins come from Supabase;
 // every table is protected by row-level security on the server.
-import { SUPABASE_URL, SUPABASE_KEY, PF_URL } from './config.js?v=14';
+import { SUPABASE_URL, SUPABASE_KEY, PF_URL } from './config.js?v=15';
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
@@ -616,12 +616,12 @@ function vTeam() {
   const roles = ['admin', 'agent', 'intern', 'partner', 'pending'];
   return `<div class="pagehead"><div><p class="kicker">${pl(people.length, 'person', 'people')} · new sign-ups wait here until an admin approves them</p><h1>The <em>team.</em></h1></div><div class="acts">${ad && sample ? '<button class="btn" type="button" data-act="clear-sample">Clear sample data</button>' : ''}</div></div>
   ${pend.length ? `<div class="notice">${pl(pend.length, 'person', 'people')} waiting for approval: ${pend.map(p => esc(p.full_name)).join(', ')}. ${ad ? 'Pick a role below to let them in.' : 'An admin can approve them.'}</div>` : ''}
-  ${panel('People and access', '<span class="mono">partners are outside agencies, like photographers. they can only upload media for athletes you assign.</span>', `<div class="scroll"><table class="stacked"><thead><tr><th>name</th><th>email</th><th>role</th><th>deal amounts</th><th>private details</th><th>partner for</th></tr></thead><tbody>
+  ${panel('People and access', '<span class="mono">partners are outside agencies, like photographers. they can only upload media for athletes you assign.</span>', `<div class="scroll"><table class="stacked"><thead><tr><th>name</th><th>email</th><th>role</th><th>deal amounts</th><th>private details</th><th>partner for</th>${ad ? '<th></th>' : ''}</tr></thead><tbody>
   ${people.map(p => `<tr><td><div class="nm">${esc(p.full_name)}${p.id === me.id ? ' <span class="mono">you</span>' : ''}</div></td><td style="color:var(--mute)">${esc(p.email)}</td>
     <td>${ad ? `<select data-role="${p.id}" aria-label="Role for ${esc(p.full_name)}">${roles.map(r => `<option value="${r}"${p.role === r ? ' selected' : ''}>${cap(r)}</option>`).join('')}</select>` : cap(p.role)}</td>
     <td>${['admin', 'agent', 'intern'].includes(p.role) ? (ad ? `<input type="checkbox" class="cb" data-flag="can_view_finances" data-pid="${p.id}" ${p.role === 'admin' || p.can_view_finances ? 'checked' : ''} ${p.role === 'admin' ? 'disabled' : ''} aria-label="Deal amounts">` : (p.role === 'admin' || p.can_view_finances ? 'Yes' : 'No')) : '<span class="mono">–</span>'}</td>
     <td>${['admin', 'agent', 'intern'].includes(p.role) ? (ad ? `<input type="checkbox" class="cb" data-flag="can_view_private" data-pid="${p.id}" ${p.role === 'admin' || p.can_view_private ? 'checked' : ''} ${p.role === 'admin' ? 'disabled' : ''} aria-label="Private details">` : (p.role === 'admin' || p.can_view_private ? 'Yes' : 'No')) : '<span class="mono">–</span>'}</td>
-    <td>${p.role === 'partner' ? `${PARTNERS.filter(x => x.profile_id === p.id).map(x => esc(byId(x.athlete_id) ? fullName(byId(x.athlete_id)) : '')).join(', ') || '<span class="mono">none</span>'}${ad ? ` <button class="btn sm" type="button" data-assign="${p.id}">Assign</button>` : ''}` : '<span class="mono">–</span>'}</td></tr>`).join('')}
+    <td>${p.role === 'partner' ? `${PARTNERS.filter(x => x.profile_id === p.id).map(x => esc(byId(x.athlete_id) ? fullName(byId(x.athlete_id)) : '')).join(', ') || '<span class="mono">none</span>'}${ad ? ` <button class="btn sm" type="button" data-assign="${p.id}">Assign</button>` : ''}` : '<span class="mono">–</span>'}</td>${ad ? `<td>${p.id !== me.id ? `<button class="btn sm del" type="button" data-rmuser="${p.id}" aria-label="Remove ${esc(p.full_name)}">Remove</button>` : ''}</td>` : ''}</tr>`).join('')}
   </tbody></table></div>`)}
   ${panel('Assistants and integrations', '', `<div class="kv"><span>Audible (in-app assistant)</span><span>on · answers from your Legacy ARM data</span></div><div class="kv"><span>Claude for smarter Audible answers</span><span>needs a Claude API key</span></div><div class="kv"><span>Sprout Social (social stats and posting)</span><span>needs your Sprout account</span></div><div class="kv"><span>DocuSign (e-signatures)</span><span>needs your DocuSign account</span></div><div class="kv"><span>Mr. Malloy's assistant and Claude</span><span>add updates and tasks with add_update and add_task</span></div>`, 'mt')}`;
 }
@@ -1314,6 +1314,17 @@ function bindView(view) {
     if ((el = g('[data-dealk]'))) { const a = current(), d = a?.deals.find(x => x.id === el.dataset.dealk); if (a && d) contractForm(a.id, { title: d.b + ' NIL agreement', deal: d.id, party: d.b, kind: 'nil' }); return; }
     if ((el = g('[data-delstat]'))) { openForm('Delete this season?', [{ id: 'ok', label: 'Yes, delete these numbers', type: 'checkbox', wide: true }], async v => { if (!v.ok) throw new Error('Tick the box to confirm.'); throwIf(await sb.from('athlete_stats').delete().eq('id', el.dataset.delstat)); await refresh('Deleted'); }, 'Delete'); return; }
     if ((el = g('[data-mstat]'))) { run(sb.from('media').update({ status: el.dataset.mstat }).eq('id', el.dataset.mid), el.dataset.mstat === 'approved' ? 'Approved' : 'Rejected'); return; }
+    if ((el = g('[data-rmuser]'))) {
+      const id = el.dataset.rmuser, p = PEOPLE[id]; if (!p || !isAdmin() || id === me.id) return;
+      if (p.role === 'admin' && Object.values(PEOPLE).filter(x => x.role === 'admin').length <= 1) { toast('Legacy ARM needs at least one admin.'); return; }
+      openForm('Remove ' + (p.full_name || p.email || 'this person') + '?', [{ id: 'info', type: 'note', wide: true, value: 'This deletes their account' + (p.email ? ' (' + p.email + ')' : '') + ', so they can no longer sign in to Legacy ARM or ProgramFit. Anything they added, like updates and tasks, stays.' }, { id: 'ok', label: 'Yes, remove ' + (p.full_name || 'them'), type: 'checkbox', wide: true }], async v => {
+        if (!v.ok) throw new Error('Tick the box to confirm.');
+        const r = await sb.rpc('remove_team_member', { p_id: id });
+        if (r.error) throw new Error({ not_admin: 'Only an admin can remove people.', not_self: 'You can\'t remove yourself.', last_admin: 'Legacy ARM needs at least one admin.', not_found: 'That person is already gone.' }[r.error.message] || 'Could not remove them. Try again.');
+        await refresh(r.data === 'access_removed' ? (p.full_name || 'They') + ' can no longer get in' : (p.full_name || 'Account') + ' removed');
+      }, 'Remove');
+      return;
+    }
     if ((el = g('[data-delq]'))) { const id = el.dataset.delq, item = QUEUE.find(x => x.id === id); openForm('Delete this post?', [{ id: 'info', type: 'note', wide: true, value: '"' + ((item?.caption || '(no caption)').slice(0, 120)) + '" comes off the queue for good. Any photos or video stay in the athlete\'s media.' }, { id: 'ok', label: 'Yes, delete this post', type: 'checkbox', wide: true }], async v => { if (!v.ok) throw new Error('Tick the box to confirm.'); throwIf(await sb.from('content_queue').delete().eq('id', id)); await refresh('Post deleted'); }, 'Delete post'); return; }
     if ((el = g('[data-posted]'))) { run(sb.from('content_queue').update({ status: 'posted' }).eq('id', el.dataset.posted), 'Marked posted'); return; }
     if ((el = g('[data-assign]'))) { assignForm(el.dataset.assign); return; }
