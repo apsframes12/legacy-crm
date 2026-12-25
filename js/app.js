@@ -59,6 +59,7 @@ const pname = id => PEOPLE[id]?.name || 'Unassigned';
 
 /* ---------------- data ---------------- */
 async function load() {
+  lastLoad = Date.now();
   const uid = session.user.id;
   const q = (p) => p.then(r => { if (r.error) throw r.error; return r.data; });
   const mine = await q(sb.from('profiles').select('*').eq('id', uid).maybeSingle());
@@ -1557,6 +1558,29 @@ function newPasswordView() {
   };
 }
 
+/* ---------------- live refresh: teammates' changes show up without a reload ---------------- */
+let liveT = null, livePending = false, liveCh = null, lastLoad = 0;
+const liveBusy = () => $('formdlg')?.open || $('logdlg')?.open || !!document.activeElement?.matches?.('input,textarea,select,[contenteditable]');
+function liveRefresh() {
+  clearTimeout(liveT);
+  liveT = setTimeout(async () => {
+    if (!session || !isStaff()) return;
+    if (document.hidden || liveBusy()) { livePending = true; return; }
+    livePending = false;
+    if (Date.now() - lastLoad < 1200) return; // our own save just reloaded
+    const y = scrollY;
+    try { await load(); await render(); scrollTo(0, y); } catch (e) { console.warn('live refresh', e); }
+  }, 800);
+}
+function startLive() {
+  if (liveCh || !isStaff()) return;
+  if (sb.channel) liveCh = sb.channel('arm-live').on('postgres_changes', { event: '*', schema: 'public' }, liveRefresh).subscribe();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { livePending = false; lastLoad = 0; liveRefresh(); } });
+  ['formdlg', 'logdlg'].forEach(id => $(id)?.addEventListener('close', () => { if (livePending) liveRefresh(); }));
+  document.addEventListener('focusout', () => { if (livePending) liveRefresh(); });
+  setInterval(() => { if (!document.hidden) { lastLoad = 0; liveRefresh(); } }, 5 * 60 * 1000); // safety net if the live link drops
+}
+
 /* ---------------- start ---------------- */
 async function start(s) {
   session = s;
@@ -1567,7 +1591,7 @@ async function start(s) {
     if (!me) { loginView('in', 'Your account is signed in but has no team profile yet. Ask Mr. Malloy to check the Team page.'); return; }
     if (me.role === 'pending') { pendingView(); return; }
     if (!isStaff() && me.role !== 'partner') { loginView('in', 'Your account doesn\'t have access yet.'); return; }
-    shell(); render();
+    shell(); render(); startLive();
   } catch (e) { root.innerHTML = `<div class="loading">Couldn't load Legacy ARM: ${esc(e.message || e)}</div>`; }
 }
 let started = false;
