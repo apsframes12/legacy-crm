@@ -1,7 +1,7 @@
 // Legacy ARM · Athlete Relationship Management
 // Plain JavaScript, no build step. Data and logins come from Supabase;
 // every table is protected by row-level security on the server.
-import { SUPABASE_URL, SUPABASE_KEY, PF_URL } from './config.js?v=13';
+import { SUPABASE_URL, SUPABASE_KEY, PF_URL } from './config.js?v=14';
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
@@ -559,7 +559,7 @@ function vContent() {
   ${panel('Media library', '<span class="mono">uploads from staff and partners</span>', mediaGrid(MEDIA, true), 'mt')}`;
 }
 const QSTAT = { draft: 'var(--grey)', ready: 'var(--ink)', scheduled: 'var(--amber)', posted: 'var(--lime)' };
-const queueTable = (list, showA) => list.length ? `<div class="scroll"><table><thead><tr><th>post</th>${showA ? '<th>athlete</th>' : ''}<th>where</th><th>when</th><th>status</th><th></th></tr></thead><tbody>${list.map(q => { const a = byId(q.athlete_id); return `<tr><td>${esc((q.caption || '').slice(0, 80))}${q.media_ids?.length ? ' <span class="mono">· ' + pl(q.media_ids.length, 'file') + '</span>' : ''}</td>${showA ? `<td>${a ? `<a href="#a-${a.id}">${esc(fullName(a))}</a>` : ''}</td>` : ''}<td class="mono">${esc((q.platforms || []).join(', '))}</td><td class="mono">${q.scheduled_for ? stamp(q.scheduled_for) : '–'}</td><td>${st(QSTAT[q.status] || 'var(--grey)', cap(q.status))}</td><td>${q.status !== 'posted' ? `<button class="btn sm" type="button" data-posted="${q.id}">Mark posted</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>` : empty('Nothing queued. Start a post from an athlete\'s page or New post.');
+const queueTable = (list, showA) => list.length ? `<div class="scroll"><table><thead><tr><th>post</th>${showA ? '<th>athlete</th>' : ''}<th>where</th><th>when</th><th>status</th><th></th></tr></thead><tbody>${list.map(q => { const a = byId(q.athlete_id); return `<tr><td>${esc((q.caption || '').slice(0, 80))}${q.media_ids?.length ? ' <span class="mono">· ' + pl(q.media_ids.length, 'file') + '</span>' : ''}</td>${showA ? `<td>${a ? `<a href="#a-${a.id}">${esc(fullName(a))}</a>` : ''}</td>` : ''}<td class="mono">${esc((q.platforms || []).join(', '))}</td><td class="mono">${q.scheduled_for ? stamp(q.scheduled_for) : '–'}</td><td>${st(QSTAT[q.status] || 'var(--grey)', cap(q.status))}</td><td><span class="qacts">${q.status !== 'posted' ? `<button class="btn sm" type="button" data-posted="${q.id}">Mark posted</button>` : ''}<button class="btn sm del" type="button" data-delq="${q.id}" aria-label="Delete this post">Delete</button></span></td></tr>`; }).join('')}</tbody></table></div>` : empty('Nothing queued. Start a post from an athlete\'s page or New post.');
 function mediaGrid(list, showA) {
   if (!list.length) return empty('No media yet. Upload photos or video from an athlete\'s page.');
   return `<div class="mgrid">${list.map(m => { const a = byId(m.athlete_id), img = /^image\//.test(m.mime_type || ''); return `<figure class="mtile"><div class="mthumb" data-thumb="${esc(m.file_path)}" data-img="${img ? 1 : 0}">${img ? '' : `<span class="mono">${esc((m.mime_type || 'file').split('/')[1] || 'file')}</span>`}</div>
@@ -881,6 +881,7 @@ function openForm(title, fields, onSubmit, saveLabel = 'Save') {
   $('formerr').textContent = '';
   $('formfields').innerHTML = fields.map(f => {
     const id = 'f_' + f.id, wide = f.wide || f.type === 'textarea' ? ' wide' : '';
+    if (f.type === 'note') return `<p class="field fnote wide">${esc(f.value || '')}</p>`;
     if (f.type === 'checkbox') return `<div class="field check${wide}"><input type="checkbox" id="${id}" ${f.value ? 'checked' : ''}><label for="${id}">${esc(f.label)}</label></div>`;
     if (f.type === 'select') return `<div class="field${wide}"><label for="${id}">${esc(f.label)}</label><select id="${id}">${f.options.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(f.value ?? '') ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></div>`;
     if (f.type === 'textarea') return `<div class="field${wide}"><label for="${id}">${esc(f.label)}</label><textarea id="${id}">${esc(f.value ?? '')}</textarea></div>`;
@@ -888,7 +889,7 @@ function openForm(title, fields, onSubmit, saveLabel = 'Save') {
   }).join('');
   formSubmit = async () => {
     const v = {};
-    fields.forEach(f => { const el = $('f_' + f.id); v[f.id] = f.type === 'checkbox' ? el.checked : el.value.trim(); });
+    fields.filter(f => f.type !== 'note').forEach(f => { const el = $('f_' + f.id); v[f.id] = f.type === 'checkbox' ? el.checked : el.value.trim(); });
     const missing = fields.find(f => f.req && !v[f.id]);
     if (missing) { $('formerr').textContent = missing.label + ' is required.'; return; }
     $('saveform').disabled = true;
@@ -1313,6 +1314,7 @@ function bindView(view) {
     if ((el = g('[data-dealk]'))) { const a = current(), d = a?.deals.find(x => x.id === el.dataset.dealk); if (a && d) contractForm(a.id, { title: d.b + ' NIL agreement', deal: d.id, party: d.b, kind: 'nil' }); return; }
     if ((el = g('[data-delstat]'))) { openForm('Delete this season?', [{ id: 'ok', label: 'Yes, delete these numbers', type: 'checkbox', wide: true }], async v => { if (!v.ok) throw new Error('Tick the box to confirm.'); throwIf(await sb.from('athlete_stats').delete().eq('id', el.dataset.delstat)); await refresh('Deleted'); }, 'Delete'); return; }
     if ((el = g('[data-mstat]'))) { run(sb.from('media').update({ status: el.dataset.mstat }).eq('id', el.dataset.mid), el.dataset.mstat === 'approved' ? 'Approved' : 'Rejected'); return; }
+    if ((el = g('[data-delq]'))) { const id = el.dataset.delq, item = QUEUE.find(x => x.id === id); openForm('Delete this post?', [{ id: 'info', type: 'note', wide: true, value: '"' + ((item?.caption || '(no caption)').slice(0, 120)) + '" comes off the queue for good. Any photos or video stay in the athlete\'s media.' }, { id: 'ok', label: 'Yes, delete this post', type: 'checkbox', wide: true }], async v => { if (!v.ok) throw new Error('Tick the box to confirm.'); throwIf(await sb.from('content_queue').delete().eq('id', id)); await refresh('Post deleted'); }, 'Delete post'); return; }
     if ((el = g('[data-posted]'))) { run(sb.from('content_queue').update({ status: 'posted' }).eq('id', el.dataset.posted), 'Marked posted'); return; }
     if ((el = g('[data-assign]'))) { assignForm(el.dataset.assign); return; }
     if ((el = g('[data-pupload]'))) { const a = A.find(x => x.id === el.dataset.pupload); if (a) uploadMedia(a, true); return; }

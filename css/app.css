@@ -505,3 +505,6 @@ a.ce[href]:hover{background:color-mix(in srgb,var(--c) 28%,transparent)}
 .links{display:flex;flex-wrap:wrap;gap:8px;padding:12px 0}
 @media (max-width:760px){.ahero{flex-direction:column;align-items:flex-start;gap:18px}.av.xl{width:88px;height:88px}}
 .side nav a.ext{color:var(--mute)}.side nav a.ext i{background:transparent;color:#6fb4f0;font-family:var(--sans);font-size:12px}.side nav a.ext:hover{color:var(--ink)}
+.qacts{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.btn.del{color:var(--mute)}.btn.del:hover{color:var(--red);border-color:rgba(255,91,77,.5)}
+.fnote{margin:0;color:var(--mute);font-size:14px;line-height:1.5}
