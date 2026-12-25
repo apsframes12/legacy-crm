@@ -116,7 +116,7 @@ async function load() {
       minor: a.is_minor, sample: a.is_sample, dob, film: a.film_url,
       portal: p ? { id: p.id, stage: p.stage, entered: offset(p.entered_on), committed: sName(p.committed_school_id), posted: p.announcement_posted } : null,
       schools: recruiting.filter(r => r.athlete_id === a.id).map(r => ({ id: r.id, sid: r.school_id, n: sName(r.school_id), s: r.stage, d: offset(r.visit_date), coach: r.coach_name || '', fit: r.fit_score })),
-      deals: deals.filter(d => d.athlete_id === a.id).map(d => ({ id: d.id, b: d.brand, k: DKIND[d.kind] || d.kind, s: d.stage, v: d.value_cents != null ? d.value_cents / 100 : null, end: offset(d.end_date) })),
+      deals: deals.filter(d => d.athlete_id === a.id).map(d => ({ raw: d, id: d.id, b: d.brand, k: DKIND[d.kind] || d.kind, s: d.stage, v: d.value_cents != null ? d.value_cents / 100 : null, end: offset(d.end_date) })),
       contacts: contacts.filter(c => c.athlete_id === a.id).map(c => ({ n: c.name, r: c.relationship || '', p: c.phone || c.email || '' })),
       fit: fit.filter(f => f.athlete_id === a.id).map(f => ({ sid: f.school_id, n: sName(f.school_id), overall: f.overall, scores: f.scores || {}, src: f.source || 'manual', note: f.notes || '' })).sort((x, y) => (y.overall || 0) - (x.overall || 0)),
       social: accounts,
@@ -127,9 +127,9 @@ async function load() {
     };
   });
   A.forEach(a => a.score = socialScore(a));
-  TASKS = tasks.map(t => ({ id: t.id, t: t.title, a: t.athlete_id, who: t.assigned_to, due: offset(t.due_date), pri: t.priority, done: t.stage === 'done' }));
-  UPDATES = updates.map(u => ({ id: u.id, a: u.athlete_id, who: u.author_id, src: SRC[u.source] || u.source, text: u.body, at: u.created_at, cat: u.category, method: u.contact_method, h: Math.max(0, Math.floor((now - new Date(u.created_at)) / 36e5)) }));
-  KEYDATES = keydates.map(k => ({ id: k.id, t: k.title, k: KMAP[k.kind] || 'other', kind: k.kind, d: offset(k.starts_on), end: offset(k.ends_on), a: k.athlete_id }));
+  TASKS = tasks.map(t => ({ raw: t, id: t.id, t: t.title, a: t.athlete_id, who: t.assigned_to, due: offset(t.due_date), pri: t.priority, done: t.stage === 'done' }));
+  UPDATES = updates.map(u => ({ raw: u, id: u.id, a: u.athlete_id, who: u.author_id, src: SRC[u.source] || u.source, text: u.body, at: u.created_at, cat: u.category, method: u.contact_method, h: Math.max(0, Math.floor((now - new Date(u.created_at)) / 36e5)) }));
+  KEYDATES = keydates.map(k => ({ raw: k, id: k.id, t: k.title, k: KMAP[k.kind] || 'other', kind: k.kind, d: offset(k.starts_on), end: offset(k.ends_on), a: k.athlete_id }));
   if (canMoney()) A.forEach(a => a.deals.filter(d => (d.s === 'active' || d.s === 'signed') && d.end != null).forEach(d =>
     KEYDATES.push({ t: d.b + ' deal ends · ' + fullName(a), k: 'deal', kind: 'deal', d: d.end, a: a.id })));
   // birthdays this year and next (private details only)
@@ -240,13 +240,15 @@ function taskRow(t, showA = true) {
   return `<div class="row${t.done ? ' done' : ''}">
     <input type="checkbox" data-task="${t.id}" ${t.done ? 'checked' : ''} aria-label="Mark done: ${esc(t.t)}">
     <div><p>${esc(t.t)}</p><small>${esc(pname(t.who).toLowerCase())}${showA && a ? ' · ' + esc(fullName(a).toLowerCase()) : ''}${t.pri === 'high' || t.pri === 'urgent' ? ' · <span style="color:var(--red)">' + t.pri + '</span>' : ''}</small></div>
-    <span class="due${late ? ' late' : ''}">${t.done ? 'done' : rel(t.due).toLowerCase()}</span></div>`;
+    <span class="due${late ? ' late' : ''}">${t.done ? 'done' : rel(t.due).toLowerCase()}<button class="ed" type="button" data-etask="${t.id}" aria-label="Edit task: ${esc(t.t)}" title="Edit">${PEN}</button></span></div>`;
 }
 const alertRow = x => `<div class="row"><span class="dot" style="background:${x.c}"></span><div><p><a href="${x.go}">${esc(x.p)}</a></p><small>${esc(x.s)}</small></div>${x.id ? `<button class="x" type="button" data-dismiss="${x.id}" aria-label="Dismiss">×</button>` : '<span></span>'}</div>`;
 const lockIcon = () => '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 const CATC = { portal: 'var(--lime)', recruiting: 'var(--amber)', deal: 'var(--ink)', contact: 'var(--blue)', media: 'var(--coral)' };
 const stamp = at => { const d = new Date(at), t = today(), t2 = D(1); return d >= t && d < t2 ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : MON[d.getMonth()].toLowerCase() + ' ' + d.getDate(); };
-const logRow = (u, showA = true) => { const a = byId(u.a); return `<div class="logrow"><time>${stamp(u.at)}</time><span class="dot" style="background:${CATC[u.cat] || 'var(--grey)'}"></span><p>${showA && a ? `<a href="#a-${a.id}"><b>${esc(fullName(a))}</b></a> ` : ''}${esc(u.text)}<small>${esc((u.who ? pname(u.who) : 'legacy').toLowerCase())} · ${esc(u.src.toLowerCase())}${u.method ? ' · ' + esc(METH[u.method] || u.method) : ''}</small></p></div>`; };
+const PEN = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>';
+const edBtn = (attr, id, label) => `<button class="ed" type="button" ${attr}="${id}" aria-label="${esc(label)}" title="Edit">${PEN}</button>`;
+const logRow = (u, showA = true) => { const a = byId(u.a); return `<div class="logrow"><time>${stamp(u.at)}</time><span class="dot" style="background:${CATC[u.cat] || 'var(--grey)'}"></span><p>${showA && a ? `<a href="#a-${a.id}"><b>${esc(fullName(a))}</b></a> ` : ''}${esc(u.text)}<small>${esc((u.who ? pname(u.who) : 'legacy').toLowerCase())} · ${esc(u.src.toLowerCase())}${u.method ? ' · ' + esc(METH[u.method] || u.method) : ''}</small></p>${u.id ? edBtn('data-eupd', u.id, 'Edit note') : ''}</div>`; };
 const empty = msg => `<div class="empty">${msg}</div>`;
 const nextWindow = () => KEYDATES.filter(k => k.kind === 'portal_window' && (k.end ?? k.d) != null && (k.end ?? k.d) >= 0).sort((a, b) => a.d - b.d)[0];
 // a panel: titled box used across the dashboard
@@ -487,10 +489,10 @@ function vDeals() {
   ${m ? `<div class="kpis k4">${kpi('live deal value', money0(sum(live)), pl(live.length, 'deal'), 'hot')}${kpi('in negotiation', money0(sum(pipe)), pl(pipe.length, 'deal'))}${kpi('ending in 30 days', ending.length, ending.map(d => d.b).slice(0, 2).join(', '))}${kpi('athletes with a deal', new Set(live.map(d => d.a.id)).size, 'of ' + A.length)}</div>
     <div class="dash">${panel('Live value by athlete', '', hbars(byA.slice(0, 6), { fmt: money0 }), 's7')}${panel('Deals by stage', '', donut(['lead', 'negotiating', 'signed', 'active', 'completed'].map(s => ({ label: cap(s), value: all.filter(d => d.s === s).length, color: dealCol(s) })).map((p, i) => i === 0 ? { ...p, color: 'rgba(255,255,255,.28)' } : p)), 's5 dn')}</div>`
     : `<div class="lock">${lockIcon()}Deal amounts are hidden for your role. You can still see every brand, stage and end date.</div>`}
-  ${panel('All deals', '', all.length ? `<div class="scroll"><table class="stacked"><thead><tr><th>brand</th><th>athlete</th><th>type</th><th>stage</th><th>ends</th><th>value</th></tr></thead><tbody>
+  ${panel('All deals', '', all.length ? `<div class="scroll"><table class="stacked"><thead><tr><th>brand</th><th>athlete</th><th>type</th><th>stage</th><th>ends</th><th>value</th>${canMoney() ? '<th></th>' : ''}</tr></thead><tbody>
   ${all.sort((x, y) => (x.end ?? 999) - (y.end ?? 999)).map(d => `<tr class="go" data-go="#a-${d.a.id}"><td><div class="nm">${esc(d.b)}</div></td><td>${esc(fullName(d.a))}</td><td>${esc(d.k)}</td><td>${st(dealCol(d.s), cap(d.s))}</td>
     <td class="mono" style="color:${d.end != null && d.end >= 0 && d.end <= 30 && d.s !== 'completed' ? 'var(--amber)' : 'inherit'}">${d.end == null ? '' : fmt(d.end).toLowerCase()}</td>
-    <td>${m && d.v != null ? `<span class="money">${money(d.v)}</span>` : m ? '' : '<span class="mono">hidden</span>'}</td></tr>`).join('')}</tbody></table></div>` : empty('No deals yet.'), 'mt')}`;
+    <td>${m && d.v != null ? `<span class="money">${money(d.v)}</span>` : m ? '' : '<span class="mono">hidden</span>'}</td>${canMoney() ? `<td>${edBtn('data-edeal', d.id, 'Edit deal: ' + d.b)}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : empty('No deals yet.'), 'mt')}`;
 }
 
 const KSTAT = { draft: 'var(--grey)', sent: 'var(--amber)', signed: 'var(--lime)', expired: 'var(--red)', terminated: 'var(--dim)' };
@@ -523,7 +525,7 @@ function athleteVault(a) {
   <div class="dash">
     ${panel('Agreements with Legacy', '<button class="btn sm go" type="button" data-act="add-legacy-a">Add agreement</button>', contractTable(leg, false), 's12')}
     ${panel('NIL and brand contracts', '<button class="btn sm" type="button" data-act="add-contract-a">Add contract</button>', contractTable(nil, false), 's12')}
-    ${panel('Deals', '<button class="btn sm" type="button" data-act="add-deal-a">Add deal</button>', a.deals.length ? `<div class="scroll"><table class="stacked"><thead><tr><th>brand</th><th>type</th><th>stage</th><th>ends</th><th>value</th><th>contract</th></tr></thead><tbody>${a.deals.map(d => { const k = CONTRACTS.find(x => x.deal_id === d.id); return `<tr><td><div class="nm">${esc(d.b)}</div></td><td>${esc(d.k)}</td><td>${st(dealCol(d.s), cap(d.s))}</td><td class="mono">${d.end == null ? '' : fmt(d.end).toLowerCase()}</td><td>${d.v != null ? `<span class="money">${money(d.v)}</span>` : ''}</td><td>${k ? st(KSTAT[k.status] || 'var(--grey)', cap(k.status)) + (k.file_path ? ` <button class="btn sm" type="button" data-file="${esc(k.file_path)}">Open</button>` : '') : `<button class="btn sm" type="button" data-dealk="${d.id}">Add contract</button>`}</td></tr>`; }).join('')}</tbody></table></div>` : empty('No deals yet.'), 's12')}
+    ${panel('Deals', '<button class="btn sm" type="button" data-act="add-deal-a">Add deal</button>', a.deals.length ? `<div class="scroll"><table class="stacked"><thead><tr><th>brand</th><th>type</th><th>stage</th><th>ends</th><th>value</th><th>contract</th><th></th></tr></thead><tbody>${a.deals.map(d => { const k = CONTRACTS.find(x => x.deal_id === d.id); return `<tr><td><div class="nm">${esc(d.b)}</div></td><td>${esc(d.k)}</td><td>${st(dealCol(d.s), cap(d.s))}</td><td class="mono">${d.end == null ? '' : fmt(d.end).toLowerCase()}</td><td>${d.v != null ? `<span class="money">${money(d.v)}</span>` : ''}</td><td>${k ? st(KSTAT[k.status] || 'var(--grey)', cap(k.status)) + (k.file_path ? ` <button class="btn sm" type="button" data-file="${esc(k.file_path)}">Open</button>` : '') : `<button class="btn sm" type="button" data-dealk="${d.id}">Add contract</button>`}</td><td>${edBtn('data-edeal', d.id, 'Edit deal: ' + d.b)}</td></tr>`; }).join('')}</tbody></table></div>` : empty('No deals yet.'), 's12')}
   </div>`;
 }
 
@@ -607,7 +609,7 @@ function vCalendar() {
   <div class="chips">${types.map(t => `<button class="chip${calTypes.has(t) ? ' on' : ''}" data-ctype="${t}" type="button"><span class="dot" style="background:${KCOL[t]};margin-right:6px"></span>${KLABEL[t]}</button>`).join('')}</div>
   <div class="dash">
     ${panel(`${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][m]} <em>${y}</em>`, '<button class="btn sm" type="button" data-cal="-1">←</button><button class="btn sm" type="button" data-cal="0">Today</button><button class="btn sm" type="button" data-cal="1">→</button>', `<div class="cal"><div class="cw">${WK.map(w => `<span>${w.toLowerCase()}</span>`).join('')}</div><div class="cg">${cells.join('')}</div></div>`, 's8')}
-    ${panel('Coming up', '', up.map(k => `<div class="row"><span class="dot" style="background:${KCOL[k.k] || 'var(--grey)'}"></span><div><p>${k.a ? `<a href="#a-${k.a}">${esc(k.t)}</a>` : esc(k.t)}</p><small>${esc(KLABEL[k.k] || k.k)} · ${fmt(k.d).toLowerCase()}</small></div><span class="due">${rel(k.d).toLowerCase()}</span></div>`).join('') || empty('Nothing coming up.'), 's4')}
+    ${panel('Coming up', '', up.map(k => `<div class="row"><span class="dot" style="background:${KCOL[k.k] || 'var(--grey)'}"></span><div><p>${k.a ? `<a href="#a-${k.a}">${esc(k.t)}</a>` : esc(k.t)}</p><small>${esc(KLABEL[k.k] || k.k)} · ${fmt(k.d).toLowerCase()}</small></div><span class="due">${rel(k.d).toLowerCase()}${k.id ? edBtn('data-ekd', k.id, 'Edit date: ' + k.t) : ''}</span></div>`).join('') || empty('Nothing coming up.'), 's4')}
   </div>
   ${!canPrivate() ? '<p class="mono mt">birthdays show for people who can see private details.</p>' : ''}`;
 }
@@ -879,9 +881,11 @@ const current = () => { const h = location.hash.slice(1); return h.startsWith('a
 
 /* ---------------- generic form dialog ---------------- */
 let formSubmit = null;
-function openForm(title, fields, onSubmit, saveLabel = 'Save') {
+function openForm(title, fields, onSubmit, saveLabel = 'Save', extra = null) {
   $('formtitle').textContent = title;
+  const xb = $('extraform'); xb.hidden = !extra; xb.textContent = extra ? extra.label : ''; xb.onclick = extra ? () => { $('formdlg').close(); extra.run(); } : null;
   $('saveform').textContent = saveLabel;
+  $('saveform').classList.toggle('bad', /^Delete/.test(saveLabel));
   $('formerr').textContent = '';
   $('formfields').innerHTML = fields.map(f => {
     const id = 'f_' + f.id, wide = f.wide || f.type === 'textarea' ? ' wide' : '';
@@ -920,6 +924,14 @@ async function schoolId(name, kind) {
   return r.data.id;
 }
 const throwIf = r => { if (r.error) throw r.error; return r.data; };
+// tick-to-confirm delete dialog used by every Delete button
+function confirmDelete(title, info, label, doIt) {
+  openForm(title, [{ id: 'info', type: 'note', wide: true, value: info }, { id: 'ok', label, type: 'checkbox', wide: true }], async v => {
+    if (!v.ok) throw new Error('Tick the box to confirm.');
+    await doIt();
+  }, 'Delete');
+}
+const delBtn = (label, title, info, tick, doIt) => ({ label, run: () => confirmDelete(title, info, tick, doIt) });
 
 /* ---------------- actions ---------------- */
 const ACTIONS = {
@@ -1017,36 +1029,78 @@ function athleteForm(a) {
     if (v.level === 'college') throwIf(await sb.from('portal_entries').insert({ athlete_id: made.id, from_school_id: row.current_school_id, stage: 'considering' }));
     await refresh(v.first + ' added');
     location.hash = 'a-' + made.id;
-  });
+  }, 'Save', a && isAdmin() ? delBtn('Delete athlete', 'Delete ' + fullName(a) + '?',
+    fullName(a) + ' comes off Legacy ARM for good, with everything tied to them: portal and recruiting history, deals, contracts, notes, contacts, tasks, stats, social and media records. This can\'t be undone.',
+    'Yes, delete ' + fullName(a) + ' and all their records', async () => {
+      throwIf(await sb.from('tasks').delete().eq('athlete_id', a.id));
+      throwIf(await sb.from('athletes').delete().eq('id', a.id));
+      try { const { data } = await sb.storage.from('athlete-files').list('media/' + a.id, { limit: 1000 }); if (data?.length) await sb.storage.from('athlete-files').remove(data.map(f => 'media/' + a.id + '/' + f.name)); } catch (e) { console.warn(e); }
+      location.hash = 'athletes';
+      await refresh(fullName(a) + ' deleted');
+    }) : null);
 }
-function taskForm(athleteId) {
-  openForm('New task', [
-    { id: 'title', label: 'Task', req: true, wide: true },
-    { id: 'who', label: 'Assign to', type: 'select', value: me.id, options: peopleOpts() },
-    { id: 'athlete', label: 'Athlete', type: 'select', value: athleteId || '', options: athleteOpts() },
-    { id: 'due', label: 'Due', type: 'date', value: iso(D(1)) },
-    { id: 'pri', label: 'Priority', type: 'select', value: 'normal', options: [['low', 'Low'], ['normal', 'Normal'], ['high', 'High'], ['urgent', 'Urgent']] },
-    { id: 'details', label: 'Details', type: 'textarea' }
+function taskForm(athleteId, t) {
+  const r = t?.raw || {};
+  openForm(t ? 'Edit task' : 'New task', [
+    { id: 'title', label: 'Task', req: true, wide: true, value: r.title },
+    { id: 'who', label: 'Assign to', type: 'select', value: t ? r.assigned_to || '' : me.id, options: peopleOpts() },
+    { id: 'athlete', label: 'Athlete', type: 'select', value: t ? r.athlete_id || '' : athleteId || '', options: athleteOpts() },
+    { id: 'due', label: 'Due', type: 'date', value: t ? r.due_date || '' : iso(D(1)) },
+    { id: 'pri', label: 'Priority', type: 'select', value: r.priority || 'normal', options: [['low', 'Low'], ['normal', 'Normal'], ['high', 'High'], ['urgent', 'Urgent']] },
+    { id: 'details', label: 'Details', type: 'textarea', value: r.details }
   ], async v => {
+    if (t) { throwIf(await sb.from('tasks').update({ title: v.title, assigned_to: v.who || null, athlete_id: v.athlete || null, due_date: v.due || null, priority: v.pri, details: v.details || null }).eq('id', t.id)); await refresh('Task saved'); return; }
     throwIf(await sb.from('tasks').insert({ title: v.title, assigned_to: v.who || null, athlete_id: v.athlete || null, due_date: v.due || null, priority: v.pri, details: v.details || null, created_by: me.id }));
     await refresh('Task added' + (v.who && v.who !== me.id ? ' for ' + pname(v.who) : ''));
-  });
+  }, 'Save', t && isAdmin() ? delBtn('Delete task', 'Delete this task?', '"' + r.title + '" comes off everyone\'s list for good.', 'Yes, delete this task', async () => {
+    throwIf(await sb.from('tasks').delete().eq('id', t.id)); await refresh('Task deleted');
+  }) : null);
 }
-function dealForm(athleteId) {
-  openForm('Add a deal', [
-    { id: 'athlete', label: 'Athlete', type: 'select', value: athleteId || '', options: A.map(a => [a.id, fullName(a)]) },
-    { id: 'brand', label: 'Brand', req: true },
-    { id: 'kind', label: 'Type', type: 'select', value: 'nil', options: Object.entries(DKIND) },
-    { id: 'stage', label: 'Stage', type: 'select', value: 'lead', options: [['lead', 'Lead'], ['negotiating', 'Negotiating'], ['signed', 'Signed'], ['active', 'Active'], ['completed', 'Completed'], ['lost', 'Lost']] },
-    { id: 'value', label: 'Value ($)', type: 'number' }, { id: 'commission', label: 'Commission %', type: 'number', step: '0.1' },
-    { id: 'start', label: 'Start date', type: 'date' }, { id: 'end', label: 'End date', type: 'date' },
-    { id: 'deliv', label: 'Deliverables', type: 'textarea' }
+function updateForm(u) {
+  const r = u.raw || {}, a = byId(u.a);
+  openForm('Edit note' + (a ? ' · ' + fullName(a) : ''), [
+    { id: 'body', label: 'Note', type: 'textarea', req: true, value: r.body },
+    { id: 'athlete', label: 'Athlete', type: 'select', value: r.athlete_id || '', options: athleteOpts() }
+  ], async v => {
+    throwIf(await sb.from('updates').update({ body: v.body, athlete_id: v.athlete || null }).eq('id', u.id)); await refresh('Note saved');
+  }, 'Save', isAdmin() ? delBtn('Delete note', 'Delete this note?', '"' + String(r.body || '').slice(0, 140) + '" comes off the log for good.', 'Yes, delete this note', async () => {
+    throwIf(await sb.from('updates').delete().eq('id', u.id)); await refresh('Note deleted');
+  }) : null);
+}
+function dateForm(k) {
+  const r = k.raw || {};
+  openForm('Edit key date', [
+    { id: 'title', label: 'What is it?', req: true, wide: true, value: r.title },
+    { id: 'kind', label: 'Type', type: 'select', value: r.kind || 'other', options: [['portal_window', 'Portal window'], ['signing_day', 'Signing day'], ['dead_period', 'Dead period'], ['visit', 'Visit'], ['game', 'Game'], ['deadline', 'Deadline'], ['meeting', 'Meeting'], ['other', 'Other']] },
+    { id: 'athlete', label: 'Athlete', type: 'select', value: r.athlete_id || '', options: athleteOpts() },
+    { id: 'start', label: 'Date (or start)', type: 'date', req: true, value: r.starts_on }, { id: 'end', label: 'End date (optional)', type: 'date', value: r.ends_on }
+  ], async v => {
+    throwIf(await sb.from('key_dates').update({ title: v.title, kind: v.kind, starts_on: v.start, ends_on: v.end || null, athlete_id: v.athlete || null, applies_to: v.kind === 'portal_window' ? 'college' : null }).eq('id', k.id));
+    await refresh('Date saved');
+  }, 'Save', isAdmin() ? delBtn('Delete date', 'Delete this date?', '"' + r.title + '" comes off the calendar for good.', 'Yes, delete this date', async () => {
+    throwIf(await sb.from('key_dates').delete().eq('id', k.id)); await refresh('Date deleted');
+  }) : null);
+}
+function dealForm(athleteId, d) {
+  const r = d?.raw || {};
+  openForm(d ? 'Edit ' + (r.brand || 'deal') : 'Add a deal', [
+    { id: 'athlete', label: 'Athlete', type: 'select', value: r.athlete_id || athleteId || '', options: A.map(a => [a.id, fullName(a)]) },
+    { id: 'brand', label: 'Brand', req: true, value: r.brand },
+    { id: 'kind', label: 'Type', type: 'select', value: r.kind || 'nil', options: Object.entries(DKIND) },
+    { id: 'stage', label: 'Stage', type: 'select', value: r.stage || 'lead', options: [['lead', 'Lead'], ['negotiating', 'Negotiating'], ['signed', 'Signed'], ['active', 'Active'], ['completed', 'Completed'], ['lost', 'Lost']] },
+    { id: 'value', label: 'Value ($)', type: 'number', value: r.value_cents != null ? r.value_cents / 100 : '' }, { id: 'commission', label: 'Commission %', type: 'number', step: '0.1', value: r.commission_pct },
+    { id: 'start', label: 'Start date', type: 'date', value: r.start_date }, { id: 'end', label: 'End date', type: 'date', value: r.end_date },
+    { id: 'deliv', label: 'Deliverables', type: 'textarea', value: r.deliverables }
   ], async v => {
     if (!v.athlete) throw new Error('Pick an athlete.');
-    throwIf(await sb.from('deals').insert({ athlete_id: v.athlete, brand: v.brand, kind: v.kind, stage: v.stage, value_cents: v.value ? Math.round(parseFloat(v.value) * 100) : null,
-      commission_pct: v.commission ? parseFloat(v.commission) : null, start_date: v.start || null, end_date: v.end || null, deliverables: v.deliv || null, owner_id: me.id }));
+    const row = { athlete_id: v.athlete, brand: v.brand, kind: v.kind, stage: v.stage, value_cents: v.value ? Math.round(parseFloat(v.value) * 100) : null,
+      commission_pct: v.commission ? parseFloat(v.commission) : null, start_date: v.start || null, end_date: v.end || null, deliverables: v.deliv || null };
+    if (d) { throwIf(await sb.from('deals').update(row).eq('id', d.id)); await refresh('Deal saved'); return; }
+    throwIf(await sb.from('deals').insert({ ...row, owner_id: me.id }));
     await refresh('Deal added');
-  });
+  }, 'Save', d && isAdmin() ? delBtn('Delete deal', 'Delete the ' + r.brand + ' deal?', 'The ' + r.brand + ' deal and its payments come off Legacy ARM for good. A contract in the vault stays, just no longer tied to this deal.', 'Yes, delete this deal', async () => {
+    throwIf(await sb.from('deals').delete().eq('id', d.id)); await refresh('Deal deleted');
+  }) : null);
 }
 
 async function movePortal(a, stage) {
@@ -1162,7 +1216,9 @@ function prospectForm(p) {
       await refresh(v.first + ' is on the roster'); location.hash = 'a-' + made.id; return;
     }
     await refresh(p ? 'Saved' : 'Prospect added');
-  });
+  }, 'Save', p ? delBtn('Delete prospect', 'Delete ' + p.first_name + ' ' + p.last_name + '?', p.first_name + ' ' + p.last_name + ' comes off the prospect board for good.' + (p.converted_athlete_id ? ' Their athlete page on the roster stays.' : ''), 'Yes, delete this prospect', async () => {
+    throwIf(await sb.from('prospects').delete().eq('id', p.id)); await refresh('Prospect deleted');
+  }) : null);
 }
 function intelForm(sid) {
   const i = INTEL.find(x => x.school_id === sid) || {}, s = SCHOOLS.find(x => x.id === sid);
@@ -1311,6 +1367,10 @@ function bindView(view) {
   view.addEventListener('click', e => {
     const g = s => e.target.closest(s);
     let el;
+    if ((el = g('[data-etask]'))) { const t = TASKS.find(x => x.id === el.dataset.etask); if (t) taskForm(t.a, t); return; }
+    if ((el = g('[data-eupd]'))) { const u = UPDATES.find(x => x.id === el.dataset.eupd); if (u) updateForm(u); return; }
+    if ((el = g('[data-edeal]'))) { const d = A.flatMap(a => a.deals).find(x => x.id === el.dataset.edeal); if (d) dealForm(d.raw.athlete_id, d); return; }
+    if ((el = g('[data-ekd]'))) { const k = KEYDATES.find(x => x.id === el.dataset.ekd); if (k) dateForm(k); return; }
     if ((el = g('[data-lvl]'))) { hlevel = el.dataset.lvl; render(); return; }
     if ((el = g('[data-tf]'))) { tfilter = el.dataset.tf; render(); return; }
     if ((el = g('[data-tab]'))) { ptab = el.dataset.tab; render(); return; }

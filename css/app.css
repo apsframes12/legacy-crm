@@ -512,3 +512,14 @@ a.ce[href]:hover{background:color-mix(in srgb,var(--c) 28%,transparent)}
 .mthumb{position:relative}
 .mthumb .mdrive{position:absolute;left:8px;top:8px;background:rgba(0,0,0,.72);color:var(--ink);padding:3px 6px;border-radius:4px;font-size:10px}
 .lxapps{display:inline-flex}
+
+/* edit + delete (v17) */
+.btn.danger{color:var(--red);border-color:color-mix(in srgb,var(--red) 45%,transparent);margin-right:auto}
+.btn.danger:hover{background:color-mix(in srgb,var(--red) 14%,transparent)}
+.ed{display:inline-grid;place-items:center;width:28px;height:28px;margin-left:6px;border:0;border-radius:8px;background:transparent;color:var(--dim);cursor:pointer;vertical-align:middle;opacity:.55}
+.ed:hover,.ed:focus-visible{opacity:1;color:var(--ink);background:var(--line)}
+.logrow{grid-template-columns:62px 8px minmax(0,1fr) auto}
+.logrow .ed{align-self:start;margin-top:-4px}
+@media (hover:none){.ed{opacity:.8}}
+.btn[hidden]{display:none}
+.btn.go.bad{background:var(--red);border-color:var(--red);color:#120403}
