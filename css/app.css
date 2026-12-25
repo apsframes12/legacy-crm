@@ -508,3 +508,7 @@ a.ce[href]:hover{background:color-mix(in srgb,var(--c) 28%,transparent)}
 .qacts{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
 .btn.del{color:var(--mute)}.btn.del:hover{color:var(--red);border-color:rgba(255,91,77,.5)}
 .fnote{margin:0;color:var(--mute);font-size:14px;line-height:1.5}
+/* Google Drive tiles and the Legacy apps switcher */
+.mthumb{position:relative}
+.mthumb .mdrive{position:absolute;left:8px;top:8px;background:rgba(0,0,0,.72);color:var(--ink);padding:3px 6px;border-radius:4px;font-size:10px}
+.lxapps{display:inline-flex}

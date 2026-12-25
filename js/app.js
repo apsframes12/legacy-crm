@@ -1,7 +1,9 @@
 // Legacy ARM · Athlete Relationship Management
 // Plain JavaScript, no build step. Data and logins come from Supabase;
 // every table is protected by row-level security on the server.
-import { SUPABASE_URL, SUPABASE_KEY, PF_URL, STUDIO_URL } from './config.js?v=16';
+import { SUPABASE_URL, SUPABASE_KEY, PF_URL, STUDIO_URL, GOOGLE } from './config.js?v=17';
+import { mountApps } from './legacy-apps.js?v=1';
+import { driveReady, pickFromDrive, driveView, driveThumb, isDrivePath, drivePathId } from './legacy-google.js?v=1';
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
@@ -562,7 +564,7 @@ const QSTAT = { draft: 'var(--grey)', ready: 'var(--ink)', scheduled: 'var(--amb
 const queueTable = (list, showA) => list.length ? `<div class="scroll"><table><thead><tr><th>post</th>${showA ? '<th>athlete</th>' : ''}<th>where</th><th>when</th><th>status</th><th></th></tr></thead><tbody>${list.map(q => { const a = byId(q.athlete_id); return `<tr><td>${esc((q.caption || '').slice(0, 80))}${q.media_ids?.length ? ' <span class="mono">· ' + pl(q.media_ids.length, 'file') + '</span>' : ''}</td>${showA ? `<td>${a ? `<a href="#a-${a.id}">${esc(fullName(a))}</a>` : ''}</td>` : ''}<td class="mono">${esc((q.platforms || []).join(', '))}</td><td class="mono">${q.scheduled_for ? stamp(q.scheduled_for) : '–'}</td><td>${st(QSTAT[q.status] || 'var(--grey)', cap(q.status))}</td><td><span class="qacts">${q.status !== 'posted' ? `<button class="btn sm" type="button" data-posted="${q.id}">Mark posted</button>` : ''}<button class="btn sm del" type="button" data-delq="${q.id}" aria-label="Delete this post">Delete</button></span></td></tr>`; }).join('')}</tbody></table></div>` : empty('Nothing queued. Start a post from an athlete\'s page or New post.');
 function mediaGrid(list, showA) {
   if (!list.length) return empty('No media yet. Upload photos or video from an athlete\'s page.');
-  return `<div class="mgrid">${list.map(m => { const a = byId(m.athlete_id), img = /^image\//.test(m.mime_type || ''); return `<figure class="mtile"><div class="mthumb" data-thumb="${esc(m.file_path)}" data-img="${img ? 1 : 0}">${img ? '' : `<span class="mono">${esc((m.mime_type || 'file').split('/')[1] || 'file')}</span>`}</div>
+  return `<div class="mgrid">${list.map(m => { const a = byId(m.athlete_id), img = /^image\//.test(m.mime_type || ''), drv = isDrivePath(m.file_path); return `<figure class="mtile"><div class="mthumb" data-thumb="${esc(m.file_path)}" data-img="${img && !drv ? 1 : 0}">${drv ? `<img loading="lazy" alt="" referrerpolicy="no-referrer" src="${esc(driveThumb(drivePathId(m.file_path)))}" onerror="this.remove()"><span class="mono mdrive">google drive${img ? '' : ' · ' + esc((m.mime_type || 'file').split('/')[1] || 'file')}</span>` : img ? '' : `<span class="mono">${esc((m.mime_type || 'file').split('/')[1] || 'file')}</span>`}</div>
     <figcaption><b>${esc(m.caption || m.file_name || 'Upload')}</b><span class="mono">${showA && a ? esc(fullName(a).toLowerCase()) + ' · ' : ''}${esc(pname(m.uploaded_by).toLowerCase())} · ${stamp(m.created_at)}</span>
     <span class="mact">${st(m.status === 'new' ? 'var(--amber)' : m.status === 'approved' ? 'var(--lime)' : m.status === 'rejected' ? 'var(--red)' : 'var(--ink)', cap(m.status))}${m.status === 'new' && isStaff() ? `<button class="btn sm" type="button" data-mstat="approved" data-mid="${m.id}">Approve</button><button class="btn sm" type="button" data-mstat="rejected" data-mid="${m.id}">Reject</button>` : ''}<button class="btn sm" type="button" data-file="${esc(m.file_path)}">Open</button></span></figcaption></figure>`; }).join('')}</div>`;
 }
@@ -712,7 +714,7 @@ async function vAthlete(a) {
   else if (ptab === 'social') body = socialBlock(a) + `<div class="dash mt">
       ${panel('Feed', '<button class="btn sm" type="button" data-act="add-post-log">Log post</button>', feed(a), 's5')}
       ${panel('Post queue', '<button class="btn sm go" type="button" data-act="new-post-a">New post</button>', queueTable(q, false), 's7')}
-      ${panel('Media', '<button class="btn sm" type="button" data-act="upload-media">Upload</button>', mediaGrid(med, false), 's12')}</div>`;
+      ${panel('Media', '<button class="btn sm" type="button" data-act="drive-media">From Google Drive</button><button class="btn sm" type="button" data-act="upload-media">Upload</button>', mediaGrid(med, false), 's12')}</div>`;
   else if (ptab === 'contracts') body = athleteVault(a);
   else if (ptab === 'stats') body = statsTab(a);
   else if (ptab === 'contact') body = contactHistory(a);
@@ -824,6 +826,7 @@ function shell() {
     <div class="right">
       ${partner ? '' : `<span class="live" title="Alerts refresh every hour"><span class="pulse"></span>${/[?&]demo/.test(location.search) ? 'demo · fake data' : 'alerts live'}</span>
       <button class="btn go" id="openlog" type="button"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Quick update</span></button>`}
+      ${partner ? '' : '<span id="lxapps" class="lxapps"></span>'}
       <button class="avatar-btn" id="avatar" type="button" aria-label="Account">${esc((me.full_name || '?').split(/\s+/).map(x => x[0]).slice(0, 2).join('').toUpperCase())}</button>
     </div>
     <div class="menu" id="menu"><div class="who"><b>${esc(me.full_name)}</b><span class="mono">${esc(me.role)} · ${esc(me.email || '')}</span></div><button type="button" id="signout">Sign out</button></div>
@@ -834,6 +837,7 @@ function shell() {
     <div class="chatlog" id="chatlog"></div>
     <div class="sugg">${['Brief me', 'Who needs a check-in?', 'What\'s overdue?', 'What\'s this week?', 'Prospects'].map(s => `<button class="chip" type="button" data-ask="${esc(s)}">${esc(s)}</button>`).join('')}</div>
     <form id="chatform"><input id="chatin" placeholder="Ask Audible…" autocomplete="off" aria-label="Ask Audible"><button class="btn go" type="submit">Ask</button></form></aside>`;
+  if ($('lxapps')) mountApps($('lxapps'), 'arm');
   $('signout').onclick = async () => { await sb.auth.signOut(); };
   $('avatar').onclick = e => { e.stopPropagation(); $('menu').classList.toggle('open'); };
   $('closeaud').onclick = closeAudible;
@@ -1061,6 +1065,15 @@ function pickFile(accept) {
   });
 }
 const safeName = n => n.replace(/[^\w.\-]+/g, '_').slice(-80);
+/* Google Drive: file a link to Drive photos and videos under the athlete. Nothing is copied into Supabase storage. */
+async function driveMedia(a, isPartner) {
+  if (!driveReady(GOOGLE)) { toast('Google Drive isn\'t set up yet. The setup steps are in Legacy Studio under Add media, then Pick from Google Drive.'); return; }
+  try {
+    const docs = await pickFromDrive(GOOGLE, { kinds: ['image', 'video'] }); if (!docs.length) return;
+    for (const x of docs) throwIf(await sb.from('media').insert({ athlete_id: a.id, uploaded_by: me.id, file_path: 'drive:' + x.id, file_name: x.name, mime_type: x.mimeType, caption: null, status: isPartner ? 'new' : 'approved' }));
+    await refresh(docs.length > 1 ? `Added ${docs.length} files from Google Drive` : 'Added from Google Drive');
+  } catch (e) { fail(e, 'Google Drive didn\'t work'); }
+}
 async function uploadMedia(a, isPartner) {
   const file = await pickFile('image/*,video/*'); if (!file) return;
   if (file.size > 50 * 1024 * 1024) { toast('That file is over 50 MB.'); return; }
@@ -1072,6 +1085,7 @@ async function uploadMedia(a, isPartner) {
   }, 'Upload');
 }
 async function openFile(path) {
+  if (isDrivePath(path)) { window.open(driveView(drivePathId(path)), '_blank', 'noopener'); return; }
   const r = await sb.storage.from('athlete-files').createSignedUrl(path, 600);
   if (r.error) { fail(r.error, 'Couldn\'t open the file'); return; }
   window.open(r.data.signedUrl, '_blank', 'noopener');
@@ -1228,6 +1242,7 @@ Object.assign(ACTIONS, {
   'new-post': () => postForm(null),
   'new-post-a': () => postForm(current()?.id),
   'upload-media': () => { const a = current(); if (a) uploadMedia(a, false); },
+  'drive-media': () => { const a = current(); if (a) driveMedia(a, false); },
   'add-contract': () => contractForm(null),
   'add-contract-a': () => contractForm(current()?.id),
   'add-legacy-a': () => { const a = current(); if (a) contractForm(a.id, { formTitle: 'Agreement with Legacy', title: 'Agency representation agreement', kind: 'agency', party: 'Legacy Sports Advisors' }); },

@@ -5,3 +5,7 @@ export const SUPABASE_URL = 'https://vjfmgwshksvrwzeufgtf.supabase.co';
 export const SUPABASE_KEY = 'sb_publishable_EQAbk-kvdyF48vTxjY6bdA_fvrD7hY8';
 export const PF_URL = '../programfit/';
 export const STUDIO_URL = '../legacy-studio/';
+
+// Google Drive (optional). Public IDs from a free Google Cloud project, restricted to apsframes12.github.io.
+// The same two values go in Legacy Studio's config. Leave empty and the Drive button explains how to turn it on.
+export const GOOGLE = { clientId: '', apiKey: '' };
