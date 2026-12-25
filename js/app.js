@@ -1,7 +1,7 @@
 // Legacy ARM · Athlete Relationship Management
 // Plain JavaScript, no build step. Data and logins come from Supabase;
 // every table is protected by row-level security on the server.
-import { SUPABASE_URL, SUPABASE_KEY, PF_URL } from './config.js?v=15';
+import { SUPABASE_URL, SUPABASE_KEY, PF_URL, STUDIO_URL } from './config.js?v=16';
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
@@ -550,7 +550,7 @@ function statsTab(a) {
 
 function vContent() {
   const pend = MEDIA.filter(m => m.status === 'new');
-  return `<div class="pagehead"><div><p class="kicker">posts, media and partner uploads</p><h1>Content <em>studio.</em></h1></div><div class="acts">${audBtn('Brief me', 'Ask Audible')}<button class="btn go" type="button" data-act="new-post">New post</button></div></div>
+  return `<div class="pagehead"><div><p class="kicker">posts, media and partner uploads</p><h1>Content <em>studio.</em></h1></div><div class="acts">${audBtn('Brief me', 'Ask Audible')}<a class="btn" href="${STUDIO_URL}">Make it in Legacy Studio</a><button class="btn go" type="button" data-act="new-post">New post</button></div></div>
   <div class="kpis k4">${kpi('waiting for review', pend.length, 'partner uploads', pend.length ? 'hot' : '')}${kpi('posts queued', QUEUE.filter(q => q.status !== 'posted').length, QUEUE.filter(q => q.status === 'scheduled').length + ' scheduled')}${kpi('posts this month', A.reduce((n, a) => n + a.posts.filter(p => offset(p.posted_on) >= -30).length, 0), 'across all athletes')}${kpi('total reach', kfmt(A.reduce((n, a) => n + (a.score?.followers || 0), 0)), '')}</div>
   <div class="dash">
     ${panel('Post queue', '', queueTable(QUEUE, true), 's7')}
@@ -866,7 +866,7 @@ async function render() {
   if (a && a.id !== lastAth) { ptab = 'overview'; lastAth = a.id; }
   const route = a ? (a.lvl === 'hs' ? 'recruiting' : a.lvl === 'pro' ? 'athletes' : 'portal') : (ROUTES.includes(h) ? h : 'desk');
   const badge = { portal: A.filter(x => x.lvl === 'college' && ['entered', 'visiting'].includes(x.portal?.stage)).length, tasks: TASKS.filter(t => t.who === me.id && !t.done).length, prospects: PROSPECTS.filter(p => p.next_step_on && !['signed', 'passed'].includes(p.stage) && offset(p.next_step_on) <= 0).length, content: MEDIA.filter(m => m.status === 'new').length, team: Object.values(PEOPLE).filter(p => p.role === 'pending').length };
-  $('nav').innerHTML = NAV.map(([g, items]) => `<div class="ng"><span class="mono">${g.toLowerCase()}</span>${items.filter(([k]) => k !== 'contracts' || canMoney()).map(([k, t]) => `<a href="#${k}" class="${k === route ? 'on' : ''}">${t}${badge[k] ? `<i>${badge[k]}</i>` : ''}</a>`).join('')}${g === 'Athletes' ? `<a href="${PF_URL}" class="ext">ProgramFit<i>↗</i></a>` : ''}</div>`).join('');
+  $('nav').innerHTML = NAV.map(([g, items]) => `<div class="ng"><span class="mono">${g.toLowerCase()}</span>${items.filter(([k]) => k !== 'contracts' || canMoney()).map(([k, t]) => `<a href="#${k}" class="${k === route ? 'on' : ''}">${t}${badge[k] ? `<i>${badge[k]}</i>` : ''}</a>`).join('')}${g === 'Athletes' ? `<a href="${PF_URL}" class="ext">ProgramFit<i>↗</i></a>` : ''}${g === 'Business' ? `<a href="${STUDIO_URL}" class="ext">Legacy Studio<i>↗</i></a>` : ''}</div>`).join('');
   const seq = ++renderSeq;
   const html = a ? await vAthlete(a) : ({ desk: vDesk, portal: vPortal, athletes: vAthletes, recruiting: vRecruiting, prospects: vProspects, deals: vDeals, contracts: vContracts, content: vContent, tasks: vTasks, calendar: vCalendar, team: vTeam })[route]();
   if (seq === renderSeq) { $('view').innerHTML = html; loadThumbs(); loadAvatars(); }

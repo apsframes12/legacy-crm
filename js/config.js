@@ -4,3 +4,4 @@
 export const SUPABASE_URL = 'https://vjfmgwshksvrwzeufgtf.supabase.co';
 export const SUPABASE_KEY = 'sb_publishable_EQAbk-kvdyF48vTxjY6bdA_fvrD7hY8';
 export const PF_URL = '../programfit/';
+export const STUDIO_URL = '../legacy-studio/';
