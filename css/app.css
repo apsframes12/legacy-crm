@@ -565,3 +565,9 @@ a.ce[href]:hover{background:color-mix(in srgb,var(--c) 28%,transparent)}
 .ahead h1{max-width:none}
 .tabs button{flex:none}
 @media (max-width:760px){.ahero{align-items:flex-start}}
+
+/* suggested moves: Make task / Done / Not now (v22) */
+.macts2{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--mute)}
+.btn.ghost:hover{color:var(--ink);border-color:var(--line)}
+@media (max-width:760px){.move{grid-template-columns:8px minmax(0,1fr)}.move .macts2{grid-column:2/-1;justify-content:flex-start}}

@@ -90,6 +90,7 @@ async function load() {
   ]);
   const deals = canMoney() ? await q(sb.from('deals').select('*')) : await q(sb.rpc('deals_overview'));
   const stats = await q(sb.from('athlete_stats').select('*').order('season', { ascending: false }));
+  try { const td = iso(today()); DISMISS = (await q(sb.from('move_dismissals').select('athlete_id,move_key,kind,hide_until'))).filter(x => x.hide_until >= td); } catch (e) { DISMISS = []; console.warn('move_dismissals', e); }
   const contracts = canMoney() ? await q(sb.from('contracts').select('*').order('created_at', { ascending: false })) : [];
   const dobs = canPrivate() ? await q(sb.from('athlete_private').select('athlete_id,date_of_birth')) : [];
   PEOPLE = {};
@@ -327,11 +328,12 @@ function moves(a) {
   if (a.minor && !a.contacts.some(c => /mother|father|guardian|parent/i.test(c.r)))
     out.push({ c: 'var(--grey)', p: 'Add a parent or guardian contact for ' + F, s: 'minor', due: 1 });
   const open = TASKS.filter(t => !t.done && t.a === a.id).map(t => t.t.toLowerCase());
-  return out.filter(m => !open.includes(m.p.toLowerCase())).map(m => ({ ...m, a: a.id }));
+  return out.filter(m => !open.includes(m.p.toLowerCase()) && !DISMISS.some(x => x.athlete_id === a.id && x.move_key === m.p.toLowerCase())).map(m => ({ ...m, a: a.id }));
 }
 const allMoves = () => A.flatMap(moves).sort((x, y) => x.due - y.due);
-let MOVES = [];
-const moveRow = (m, i) => `<div class="move"><span class="dot" style="background:${m.c}"></span><div><p>${esc(m.p)}</p><small>${esc(m.s)} · do by ${esc(rel(m.due).toLowerCase())}</small></div><button class="btn sm" type="button" data-move="${i}">Make task</button></div>`;
+let MOVES = [], DISMISS = [];
+const moveKey = m => m.p.toLowerCase();
+const moveRow = (m, i) => `<div class="move"><span class="dot" style="background:${m.c}"></span><div><p>${esc(m.p)}</p><small>${esc(m.s)} · do by ${esc(rel(m.due).toLowerCase())}</small></div><div class="macts2"><button class="btn sm" type="button" data-move="${i}">Make task</button><button class="btn sm ghost" type="button" data-mdone="${i}" title="Already done: clears it for the whole team">Done</button><button class="btn sm ghost" type="button" data-mnow="${i}" title="Hide it for a week">Not now</button></div></div>`;
 const movesList = (list, n) => { const base = MOVES.length; MOVES = MOVES.concat(list.slice(0, n)); return list.slice(0, n).map((m, i) => moveRow(m, base + i)).join('') || empty('Nothing to suggest right now.'); };
 
 /* ---------------- views ---------------- */
@@ -954,6 +956,22 @@ async function schoolId(name, kind) {
 }
 const throwIf = r => { if (r.error) throw r.error; return r.data; };
 // tick-to-confirm delete dialog used by every Delete button
+// "Already done" on a suggested move: do the matching bookkeeping so it stays cleared
+async function moveDone(m) {
+  const a = byId(m.a);
+  try {
+    if (/^check in with /i.test(m.p)) {
+      throwIf(await sb.from('updates').insert({ athlete_id: m.a, author_id: me.id, source: 'manual', category: 'contact', body: 'Checked in with ' + (a ? a.first : 'them') + '.' }));
+      throwIf(await sb.from('athletes').update({ last_contacted_at: new Date().toISOString() }).eq('id', m.a));
+    } else if (/^post .*commitment/i.test(m.p) && a?.portal) {
+      throwIf(await sb.from('portal_entries').update({ announcement_posted: true }).eq('id', a.portal.id));
+    } else {
+      throwIf(await sb.from('move_dismissals').insert({ athlete_id: m.a, move_key: moveKey(m), kind: 'done', hide_until: iso(D(365)) }));
+      throwIf(await sb.from('updates').insert({ athlete_id: m.a, author_id: me.id, source: 'manual', category: 'general', body: 'Done: ' + m.p }));
+    }
+    await refresh('Marked done');
+  } catch (e) { fail(e); }
+}
 function confirmDelete(title, info, label, doIt) {
   openForm(title, [{ id: 'info', type: 'note', wide: true, value: info }, { id: 'ok', label, type: 'checkbox', wide: true }], async v => {
     if (!v.ok) throw new Error('Tick the box to confirm.');
@@ -1433,6 +1451,8 @@ function bindView(view) {
     if ((el = g('[data-posted]'))) { run(sb.from('content_queue').update({ status: 'posted' }).eq('id', el.dataset.posted), 'Marked posted'); return; }
     if ((el = g('[data-assign]'))) { assignForm(el.dataset.assign); return; }
     if ((el = g('[data-pupload]'))) { const a = A.find(x => x.id === el.dataset.pupload); if (a) uploadMedia(a, true); return; }
+    if ((el = g('[data-mnow]'))) { const m = MOVES[+el.dataset.mnow]; if (m) { el.disabled = true; run(sb.from('move_dismissals').insert({ athlete_id: m.a, move_key: moveKey(m), kind: 'snooze', hide_until: iso(D(7)) }), 'Hidden for a week'); } return; }
+    if ((el = g('[data-mdone]'))) { const m = MOVES[+el.dataset.mdone]; if (m) { el.disabled = true; moveDone(m); } return; }
     if ((el = g('[data-move]'))) { const m = MOVES[+el.dataset.move]; if (m) { el.disabled = true; const a = byId(m.a); run(sb.from('tasks').insert({ title: m.p, athlete_id: m.a, assigned_to: me.id, created_by: me.id, due_date: iso(D(m.due)), source: 'system' }), 'Task added'); } return; }
     if ((el = g('[data-dismiss]'))) { run(sb.from('alerts').update({ dismissed_at: new Date().toISOString() }).eq('id', el.dataset.dismiss), 'Dismissed'); return; }
     if ((el = g('tr[data-go]'))) location.hash = el.dataset.go;
