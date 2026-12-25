@@ -571,3 +571,11 @@ a.ce[href]:hover{background:color-mix(in srgb,var(--c) 28%,transparent)}
 .btn.ghost{background:transparent;border-color:transparent;color:var(--mute)}
 .btn.ghost:hover{color:var(--ink);border-color:var(--line)}
 @media (max-width:760px){.move{grid-template-columns:8px minmax(0,1fr)}.move .macts2{grid-column:2/-1;justify-content:flex-start}}
+
+/* tap to call, text or email (v23) */
+.tapcol{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.tapc{display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px}
+.tapc a{color:var(--ink);text-decoration:none}
+.tapc a:hover{text-decoration:underline}
+.tapc a.tc{font:600 12px/1 var(--sans);padding:7px 10px;border:1px solid var(--line);border-radius:999px;color:var(--lime)}
+.tapc a.tc:hover{text-decoration:none;border-color:var(--lime)}

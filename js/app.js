@@ -119,7 +119,7 @@ async function load() {
       portal: p ? { id: p.id, stage: p.stage, entered: offset(p.entered_on), committed: sName(p.committed_school_id), posted: p.announcement_posted } : null,
       schools: recruiting.filter(r => r.athlete_id === a.id).map(r => ({ id: r.id, sid: r.school_id, n: sName(r.school_id), s: r.stage, d: offset(r.visit_date), coach: r.coach_name || '', fit: r.fit_score })),
       deals: deals.filter(d => d.athlete_id === a.id).map(d => ({ raw: d, id: d.id, b: d.brand, k: DKIND[d.kind] || d.kind, s: d.stage, v: d.value_cents != null ? d.value_cents / 100 : null, end: offset(d.end_date) })),
-      contacts: contacts.filter(c => c.athlete_id === a.id).map(c => ({ n: c.name, r: c.relationship || '', p: c.phone || c.email || '' })),
+      contacts: contacts.filter(c => c.athlete_id === a.id).map(c => ({ n: c.name, r: c.relationship || '', p: c.phone || c.email || '', ph: c.phone || '', em: c.email || '' })),
       fit: fit.filter(f => f.athlete_id === a.id).map(f => ({ sid: f.school_id, n: sName(f.school_id), overall: f.overall, scores: f.scores || {}, src: f.source || 'manual', note: f.notes || '' })).sort((x, y) => (y.overall || 0) - (x.overall || 0)),
       social: accounts,
       posts: posts.filter(x => x.athlete_id === a.id), photo: a.photo_path || null,
@@ -248,6 +248,10 @@ const alertRow = x => `<div class="row"><span class="dot" style="background:${x.
 const lockIcon = () => '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 const CATC = { portal: 'var(--lime)', recruiting: 'var(--amber)', deal: 'var(--ink)', contact: 'var(--blue)', media: 'var(--coral)' };
 const stamp = at => { const d = new Date(at), t = today(), t2 = D(1); return d >= t && d < t2 ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : MON[d.getMonth()].toLowerCase() + ' ' + d.getDate(); };
+// tap to call, text or email
+const telHref = v => String(v).replace(/[^\d+]/g, '');
+const phoneLinks = v => v ? `<span class="tapc"><a href="tel:${esc(telHref(v))}" title="Call">${esc(v)}</a><a class="tc" href="tel:${esc(telHref(v))}">Call</a><a class="tc" href="sms:${esc(telHref(v))}">Text</a></span>` : '';
+const emailLink = v => v ? `<span class="tapc"><a href="mailto:${esc(v)}" title="Email">${esc(v)}</a><a class="tc" href="mailto:${esc(v)}">Email</a></span>` : '';
 const PEN = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>';
 const edBtn = (attr, id, label) => `<button class="ed" type="button" ${attr}="${id}" aria-label="${esc(label)}" title="Edit">${PEN}</button>`;
 const logRow = (u, showA = true) => { const a = byId(u.a); return `<div class="logrow"><time>${stamp(u.at)}</time><span class="dot" style="background:${CATC[u.cat] || 'var(--grey)'}"></span><p>${showA && a ? `<a href="#a-${a.id}"><b>${esc(fullName(a))}</b></a> ` : ''}${esc(u.text)}<small>${esc((u.who ? pname(u.who) : 'legacy').toLowerCase())} · ${esc(u.src.toLowerCase())}${u.method ? ' · ' + esc(METH[u.method] || u.method) : ''}</small></p>${u.id ? edBtn('data-eupd', u.id, 'Edit note') : ''}</div>`; };
@@ -704,7 +708,7 @@ async function vAthlete(a) {
   const m = canMoney(), tasks = TASKS.filter(t => t.a === a.id && !t.done), ups = UPDATES.filter(u => u.a === a.id);
   let priv = null;
   if (canPrivate() && ptab === 'overview') { const r = await sb.from('athlete_private').select('*').eq('athlete_id', a.id).maybeSingle(); priv = r.data || {}; }
-  const pv = priv ? [['Date of birth', priv.date_of_birth], ['Phone', priv.phone], ['Email', priv.email], ['Address', priv.home_address], ['Guardian', priv.guardian_name], ['Guardian phone', priv.guardian_phone], ['GPA', priv.gpa]].filter(x => x[1]) : [];
+  const pv = priv ? [['Date of birth', priv.date_of_birth], ['Phone', priv.phone], ['Email', priv.email], ['Address', priv.home_address], ['Guardian', priv.guardian_name], ['Guardian phone', priv.guardian_phone], ['Guardian email', priv.guardian_email], ['GPA', priv.gpa]].filter(x => x[1]) : [];
   const s = a.lvl === 'college' ? stageOf(a.portal?.stage || 'considering') : null;
   const topM = matches(a)[0];
   const kcs = CONTRACTS.filter(k => k.athlete_id === a.id), med = MEDIA.filter(x => x.athlete_id === a.id), q = QUEUE.filter(x => x.athlete_id === a.id);
@@ -733,8 +737,8 @@ async function vAthlete(a) {
       ${panel('Next <em>moves</em>', '', movesList(moves(a), 7), 's7')}
       ${panel('Activity', '<span class="mono"><span class="pulse"></span>live</span>', `<div class="logwrap">${ups.slice(0, 8).map(u => logRow(u, false)).join('') || empty('Nothing logged yet.')}</div>`, 's5 flush')}
       ${panel('Open tasks', `<span class="mono">${tasks.length}</span>`, tasks.map(t => taskRow(t, false)).join('') || empty('Nothing open.'), 's4')}
-      ${panel('Contacts', '<button class="btn sm" type="button" data-act="add-contact">Add</button>', a.contacts.map(c => `<div class="kv"><span>${esc(c.n)} <span class="mono">· ${esc(c.r.toLowerCase())}</span></span><span>${esc(c.p)}</span></div>`).join('') || empty('No contacts yet.'), 's4')}
-      ${panel('Private details', priv ? '<button class="btn sm" type="button" data-act="edit-private">Edit</button>' : '', priv ? (pv.map(([k, v]) => `<div class="kv"><span>${k}</span><span>${esc(v)}</span></div>`).join('') || empty('Nothing saved yet.')) : `<div class="lock">${lockIcon()}Hidden for your role.</div>`, 's4')}
+      ${panel('Contacts', '<button class="btn sm" type="button" data-act="add-contact">Add</button>', a.contacts.map(c => `<div class="kv"><span>${esc(c.n)} <span class="mono">· ${esc(c.r.toLowerCase())}</span></span><span class="tapcol">${phoneLinks(c.ph)}${emailLink(c.em)}${!c.ph && !c.em ? '–' : ''}</span></div>`).join('') || empty('No contacts yet.'), 's4')}
+      ${panel('Private details', priv ? '<button class="btn sm" type="button" data-act="edit-private">Edit</button>' : '', priv ? (pv.map(([k, v]) => `<div class="kv"><span>${k}</span><span>${/phone/i.test(k) ? phoneLinks(v) : /email/i.test(k) ? emailLink(v) : esc(v)}</span></div>`).join('') || empty('Nothing saved yet.')) : `<div class="lock">${lockIcon()}Hidden for your role.</div>`, 's4')}
     </div>`;
   return `<a class="back" href="${a.lvl === 'hs' ? '#recruiting' : '#portal'}">← ${a.lvl === 'hs' ? 'recruiting' : 'portal board'}</a>
   <section class="ahead">${a.num ? `<span class="num" aria-hidden="true">${esc(a.num)}</span>` : ''}
