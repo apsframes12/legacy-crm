@@ -579,3 +579,21 @@ a.ce[href]:hover{background:color-mix(in srgb,var(--c) 28%,transparent)}
 .tapc a:hover{text-decoration:underline}
 .tapc a.tc{font:600 12px/1 var(--sans);padding:7px 10px;border:1px solid var(--line);border-radius:999px;color:var(--lime)}
 .tapc a.tc:hover{text-decoration:none;border-color:var(--lime)}
+/* headshots */
+.av.cut{background-image:var(--img),radial-gradient(circle at 50% 38%,hsl(var(--h) 24% 34%),hsl(var(--h) 20% 13%) 72%);background-size:cover,cover;background-position:center top,center;background-repeat:no-repeat}
+.av.lg{width:64px;height:64px}.av.lg i{font-size:24px}
+.hsgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.hscard{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.hshead{display:flex;align-items:center;gap:12px}.hshead>div{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}.hshead .nm{font-weight:500}
+.hspair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.hspair figure{margin:0;display:flex;flex-direction:column;gap:6px}
+.hspair img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;background:#111;border:1px solid var(--line)}
+.hspair .cutbg img{object-fit:contain;background:radial-gradient(circle at 50% 38%,#2e3328,#121410 72%)}
+.hspair figcaption,.hssrc{font-family:var(--mono);font-size:11px;color:var(--dim)}
+.hssrc a{color:var(--mute)}.hssrc a:hover{color:var(--ink)}
+.hsmsg{margin:0;color:var(--mute);font-size:14px;display:flex;align-items:center;gap:8px}.hsmsg.bad{color:var(--red)}.hsmsg.ok{color:var(--lime)}
+.hsacts,.hslink{display:flex;gap:8px;flex-wrap:wrap}.hslink input{flex:1;min-width:0}
+.hsstrip{display:flex;gap:14px;flex-wrap:wrap;padding:6px 0}
+.hsthumb{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:84px}.hsthumb b{font-family:var(--serif);font-weight:400;font-size:20px}
+.hsthumb.on .av{box-shadow:inset 0 0 0 1px rgba(255,255,255,.14),0 0 0 2px var(--lime)}
+.lede{color:var(--mute);max-width:720px;margin:-12px 0 20px}

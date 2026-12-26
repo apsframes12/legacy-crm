@@ -2,6 +2,7 @@
 // Plain JavaScript, no build step. Data and logins come from Supabase;
 // every table is protected by row-level security on the server.
 import { SUPABASE_URL, SUPABASE_KEY, PF_URL, STUDIO_URL, GOOGLE } from './config.js?v=17';
+import { makeHeadshot, seasonNow, warm as warmCutout } from './headshot.js?v=24';
 import { mountApps } from './legacy-apps.js?v=1';
 import { driveReady, pickFromDrive, driveView, driveThumb, isDrivePath, drivePathId } from './legacy-google.js?v=1';
 
@@ -90,6 +91,7 @@ async function load() {
   ]);
   const deals = canMoney() ? await q(sb.from('deals').select('*')) : await q(sb.rpc('deals_overview'));
   const stats = await q(sb.from('athlete_stats').select('*').order('season', { ascending: false }));
+  const shots = await q(sb.from('athlete_photos').select('*').order('season', { ascending: false })).catch(() => []);
   try { const td = iso(today()); DISMISS = (await q(sb.from('move_dismissals').select('athlete_id,move_key,kind,hide_until'))).filter(x => x.hide_until >= td); } catch (e) { DISMISS = []; console.warn('move_dismissals', e); }
   const contracts = canMoney() ? await q(sb.from('contracts').select('*').order('created_at', { ascending: false })) : [];
   const dobs = canPrivate() ? await q(sb.from('athlete_private').select('athlete_id,date_of_birth')) : [];
@@ -122,7 +124,7 @@ async function load() {
       contacts: contacts.filter(c => c.athlete_id === a.id).map(c => ({ n: c.name, r: c.relationship || '', p: c.phone || c.email || '', ph: c.phone || '', em: c.email || '' })),
       fit: fit.filter(f => f.athlete_id === a.id).map(f => ({ sid: f.school_id, n: sName(f.school_id), overall: f.overall, scores: f.scores || {}, src: f.source || 'manual', note: f.notes || '' })).sort((x, y) => (y.overall || 0) - (x.overall || 0)),
       social: accounts,
-      posts: posts.filter(x => x.athlete_id === a.id), photo: a.photo_path || null,
+      posts: posts.filter(x => x.athlete_id === a.id), photo: a.photo_path || null, shots: shots.filter(x => x.athlete_id === a.id), roster: a.roster_url || '',
       pf: a.pf_athlete_id ? { id: a.pf_athlete_id, at: a.pf_synced_at, sum: a.pf_summary || {} } : null,
       stats: stats.filter(x => x.athlete_id === a.id),
       partners: partners.filter(x => x.athlete_id === a.id).map(x => x.profile_id)
@@ -171,7 +173,7 @@ function socialScore(a) {
   return { score, followers, growth, eng };
 }
 function matches(a) {
-  const ids = new Set([...a.fit.map(f => f.sid), ...a.schools.map(s => s.sid), ...INTEL.filter(i => (i.position_needs || []).includes(a.pos)).map(i => i.school_id)]);
+  const ids = new Set([...a.schools.map(s => s.sid), ...INTEL.filter(i => (i.position_needs || []).includes(a.pos)).map(i => i.school_id)]);
   if (a.schoolId) ids.delete(a.schoolId);
   const nil = { high: 100, mid: 60, low: 30 };
   return [...ids].map(sid => {
@@ -179,9 +181,8 @@ function matches(a) {
     const f = a.fit.find(x => x.sid === sid), i = INTEL.find(x => x.school_id === sid), inPlay = a.schools.find(x => x.sid === sid);
     const fitScore = f?.overall ?? 50, rel = i?.relationship ? i.relationship / 5 * 100 : 40;
     const need = i ? ((i.position_needs || []).includes(a.pos) ? 100 : 30) : 50, money = i?.nil_budget ? nil[i.nil_budget] : 50;
-    const total = Math.round(.55 * fitScore + .25 * rel + .15 * need + .05 * money);
+    const total = Math.round(.6 * rel + .3 * need + .1 * money);
     const why = [];
-    if (f) why.push('ProgramFit ' + f.overall); else why.push('no ProgramFit data yet');
     if (i?.relationship >= 4) why.push('strong staff relationship'); else if (i?.relationship) why.push('relationship ' + i.relationship + '/5');
     if (i && (i.position_needs || []).includes(a.pos)) why.push('needs a ' + a.pos);
     if (i?.nil_budget === 'high') why.push('big NIL budget');
@@ -215,7 +216,86 @@ async function loadAvatars() {
   const els = [...document.querySelectorAll('[data-avatar]')]; if (!els.length) return;
   const need = [...new Set(els.map(e => e.dataset.avatar))].filter(p => !AVURL[p] || AVURL[p].t < Date.now() - 50 * 60e3);
   if (need.length) { const r = await sb.storage.from('athlete-files').createSignedUrls(need, 3600); (r.data || []).forEach((x, i) => { if (x.signedUrl) AVURL[need[i]] = { u: x.signedUrl, t: Date.now() }; }); }
-  els.forEach(e => { const u = AVURL[e.dataset.avatar]?.u; if (u) { e.style.backgroundImage = `url("${u}")`; e.classList.add('img'); } });
+  els.forEach(e => { const u = AVURL[e.dataset.avatar]?.u; if (!u) return; if (/-cut\.(webp|png)$/.test(e.dataset.avatar)) { e.style.setProperty('--img', `url("${u}")`); e.classList.add('img', 'cut'); } else { e.style.backgroundImage = `url("${u}")`; e.classList.add('img'); } });
+}
+/* ---------------- headshots ---------------- */
+let HS = {}, HSBUSY = false, HSGO = null;
+const hsSchoolRoster = a => SCHOOLS.find(x => x.id === a.schoolId)?.roster_url || '';
+async function saveHeadshot(a, shot, season, source) {
+  const path = 'media/' + a.id + '/headshot-' + season + '-' + Date.now() + (shot.type === 'image/jpeg' ? '' : '-cut') + '.' + shot.ext;
+  throwIf(await sb.storage.from('athlete-files').upload(path, shot.blob, { contentType: shot.type }));
+  throwIf(await sb.from('athlete_photos').upsert({ athlete_id: a.id, season, path, cutout: shot.type !== 'image/jpeg', source_url: source || null, created_by: me.id }, { onConflict: 'athlete_id,season' }));
+  const newest = Math.max(season, ...(a.shots || []).map(x => x.season));
+  if (season >= newest) throwIf(await sb.from('athletes').update({ photo_path: path }).eq('id', a.id));
+  return path;
+}
+function uploadHeadshot(a) {
+  pickFile('image/*').then(file => {
+    if (!file) return;
+    openForm('Headshot for ' + fullName(a), [
+      { id: 'info', type: 'note', wide: true, value: 'The background comes off in your browser, for free. It takes a few seconds, longer the first time while the cutout tool loads.' },
+      { id: 'season', label: 'Season', type: 'number', req: true, value: seasonNow() },
+      { id: 'cut', label: 'Remove the background', type: 'checkbox', value: true, wide: true }
+    ], async v => {
+      const season = parseInt(v.season, 10); if (!(season > 1999 && season < 2101)) throw new Error('Enter a season year, like ' + seasonNow() + '.');
+      $('formerr').textContent = v.cut ? 'Removing the background…' : 'Saving…';
+      const shot = await makeHeadshot(file, { cut: !!v.cut });
+      await saveHeadshot(a, shot, season, null);
+      await refresh('Headshot saved for ' + season);
+    }, 'Save headshot');
+  });
+}
+async function findHeadshot(a) {
+  const url = a.roster || hsSchoolRoster(a);
+  if (!url) { HS[a.id] = { st: 'nolink' }; return; }
+  HS[a.id] = { st: 'busy', msg: 'Looking at the roster page…' }; paintHS(a);
+  try {
+    const f = await sb.functions.invoke('headshot', { body: { action: 'find', url, name: fullName(a) } });
+    if (f.error || f.data?.error) throw new Error(f.data?.error === 'not_configured' || /not_configured/.test(String(f.error?.message || '')) ? 'Finding headshots works in the live app, not this demo.' : 'That roster page didn\'t open.');
+    const d = f.data, c = d.candidates || [];
+    const pick = c.find(x => x.why === 'alt') || c.find(x => x.why === 'file') || (d.nameOnPage ? c.find(x => x.why === 'og') : null);
+    if (!pick || !d.nameOnPage) { HS[a.id] = { st: 'nomatch', source: d.source, title: d.title }; return; }
+    HS[a.id] = { st: 'busy', msg: 'Removing the background…', source: d.source, title: d.title }; paintHS(a);
+    const im = await sb.functions.invoke('headshot', { body: { action: 'image', src: pick.src } });
+    if (im.error || !(im.data instanceof Blob)) throw new Error('The photo on that page didn\'t download.');
+    const orig = URL.createObjectURL(im.data);
+    const shot = await makeHeadshot(im.data, { cut: true });
+    HS[a.id] = { st: 'ready', shot, orig, source: d.source, title: d.title, how: pick.why };
+  } catch (e) { HS[a.id] = { st: 'error', msg: e.message || 'Something went wrong.' }; }
+}
+function hsCard(a) {
+  const h = HS[a.id] || {}, cur = (a.shots || []).find(x => x.season === seasonNow());
+  const src = h.source ? `<a href="${esc(h.source)}" target="_blank" rel="noopener">${esc(h.title || new URL(h.source).hostname)}</a>` : '';
+  let body = '';
+  if (h.st === 'busy') body = `<p class="hsmsg"><span class="pulse"></span>${esc(h.msg)}</p>`;
+  else if (h.st === 'ready') body = `<div class="hspair"><figure><img src="${h.orig}" alt="Roster photo"><figcaption>roster photo</figcaption></figure><figure class="cutbg"><img src="${h.shot.preview}" alt="Cutout"><figcaption>cutout</figcaption></figure></div>
+    <p class="hssrc">From ${src}. Check it's ${esc(a.first)} before you save.</p>
+    <div class="hsacts"><button class="btn sm go" type="button" data-hsok="${a.id}">Save as ${seasonNow()} headshot</button><button class="btn sm" type="button" data-hsskip="${a.id}">Skip</button></div>`;
+  else if (h.st === 'nomatch') body = `<p class="hsmsg">No photo on ${src || 'that page'} clearly matched ${esc(fullName(a))}, so I left it alone.</p>`;
+  else if (h.st === 'error') body = `<p class="hsmsg bad">${esc(h.msg)}</p>`;
+  else if (h.st === 'saved') body = `<p class="hsmsg ok">Saved.</p>`;
+  const link = a.roster || hsSchoolRoster(a);
+  const linkRow = `<div class="hslink"><input type="url" placeholder="Paste ${esc(a.first)}'s roster page link" value="${esc(a.roster || '')}" data-hsurl="${a.id}" aria-label="Roster page link for ${esc(fullName(a))}"><button class="btn sm" type="button" data-hsfind="${a.id}">${link ? 'Find' : 'Save link and find'}</button></div>`;
+  return `<div class="hscard" id="hs-${a.id}"><div class="hshead">${AV(a, 'lg')}<div><a class="nm" href="#a-${a.id}">${esc(fullName(a))}</a><span class="mono">${esc([a.pos, a.school].filter(Boolean).join(' · ').toLowerCase())}</span><span class="mono">${cur ? seasonNow() + ' headshot saved' : 'no ' + seasonNow() + ' headshot yet'}</span></div><button class="btn sm" type="button" data-hsup="${a.id}">Upload instead</button></div>
+    ${body}${h.st === 'ready' || h.st === 'busy' ? '' : linkRow}</div>`;
+}
+function paintHS(a) { const el = document.getElementById('hs-' + a.id); if (el) { el.outerHTML = hsCard(a); loadAvatars(); } }
+function vHeadshots() {
+  const need = A.filter(a => !(a.shots || []).some(x => x.season === seasonNow()));
+  const list = [...need, ...A.filter(a => !need.includes(a))];
+  return `<a class="back" href="#athletes">← roster</a><div class="pagehead"><div><p class="kicker">${pl(need.length, 'athlete')} without a ${seasonNow()} headshot · official team roster pages only</p><h1>Head<em>shots.</em></h1></div><div class="acts"><button class="btn go" type="button" data-act="hs-all"${need.length ? '' : ' disabled'}>Find all missing</button></div></div>
+  <p class="lede">I look on each player's official roster page, take their headshot and remove the background. Nothing saves until you check the match and tap Save.</p>
+  <div class="hsgrid">${list.map(hsCard).join('') || empty('Add athletes first.')}</div>`;
+}
+async function hsAll() {
+  if (HSBUSY) return; HSBUSY = true;
+  try { for (const a of A.filter(x => !(x.shots || []).some(s => s.season === seasonNow()))) { if (location.hash !== '#headshots') break; await findHeadshot(a); paintHS(a); } }
+  finally { HSBUSY = false; }
+}
+function headshotPanel(a) {
+  const shots = a.shots || [];
+  return panel('Headshots', `<button class="btn sm" type="button" data-hsup="${a.id}">Upload</button><a class="btn sm" href="#headshots" data-hsgo="${a.id}">Find on roster</a>`,
+    shots.length ? `<div class="hsstrip">${shots.map(x => `<div class="hsthumb${x.path === a.photo ? ' on' : ''}"><span class="av lg" style="--h:${hue(a)}" data-avatar="${esc(x.path)}"><i>${x.season}</i></span><b>${x.season}</b>${x.path === a.photo ? '<span class="mono">in use</span>' : `<button class="btn sm" type="button" data-hsuse="${x.id}">Use</button>`}<button class="btn sm del" type="button" data-hsdel="${x.id}" aria-label="Delete the ${x.season} headshot">Delete</button></div>`).join('')}</div>` : empty('No headshots yet. Upload one, or find it on the team roster page.'), 's12');
 }
 function squareJpeg(file, size = 640) {
   return new Promise((res, rej) => {
@@ -323,7 +403,7 @@ function moves(a) {
   if (a.lvl === 'college' && ['entered', 'visiting'].includes(p?.stage)) {
     const top = matches(a).find(m => !m.inPlay && m.total >= 75);
     if (top) out.push({ c: 'var(--lime)', p: 'Reach out to ' + top.n + ' about ' + F, s: 'top match ' + top.total + ' · ' + top.why.slice(0, 2).join(', '), due: 1 });
-    if (!a.fit.length) out.push({ c: 'var(--grey)', p: 'Run ProgramFit for ' + F, s: 'no fit report yet', due: 2 });
+    if (!a.pf) out.push({ c: 'var(--grey)', p: 'Run ProgramFit for ' + F, s: 'no ProgramFit run yet', due: 2 });
   }
   if (a.score && a.score.growth < 0.01 && a.social.length) out.push({ c: 'var(--coral)', p: 'Plan new content for ' + F, s: 'followers flat this month', due: 4 });
   if (MEDIA.some(m => m.athlete_id === a.id && m.status === 'new')) out.push({ c: 'var(--coral)', p: 'Review new media for ' + F, s: 'uploaded by a partner', due: 0 });
@@ -429,7 +509,7 @@ function vAthletes() {
   list.sort(sorters[rosterSort] || sorters.last);
   const th = (k, t) => `<th><button class="sort${rosterSort === k ? ' on' : ''}" data-sort="${k}" type="button">${t}</button></th>`;
   const lv = l => A.filter(a => a.lvl === l).length;
-  return `<div class="rosterpage"><div class="pagehead"><div><p class="kicker">${pl(A.length, 'athlete')} · ${lv('college')} college · ${lv('hs')} high school</p><h1>The <em>roster.</em></h1></div><div class="acts">${audBtn('Who needs a check-in?', 'Who needs a check-in?')}<button class="btn" type="button" data-act="add-athlete">Add athlete</button></div></div>
+  return `<div class="rosterpage"><div class="pagehead"><div><p class="kicker">${pl(A.length, 'athlete')} · ${lv('college')} college · ${lv('hs')} high school</p><h1>The <em>roster.</em></h1></div><div class="acts">${audBtn('Who needs a check-in?', 'Who needs a check-in?')}<a class="btn" href="#headshots">Headshots</a><button class="btn" type="button" data-act="add-athlete">Add athlete</button></div></div>
   <div class="dash">
     ${panel('By level', '', donut([{ label: 'College', value: lv('college'), color: 'var(--lime)' }, { label: 'High school', value: lv('hs'), color: 'var(--amber)' }, { label: 'Pro', value: lv('pro'), color: 'var(--blue)' }]), 's4 dn')}
     ${panel('Social score', '<span class="mono">top athletes</span>', hbars(A.filter(a => a.score).sort((x, y) => y.score.score - x.score.score).slice(0, 5).map(a => ({ label: fullName(a), href: '#a-' + a.id, value: a.score.score, color: 'var(--lime)' })), { max: 100 }), 's4')}
@@ -666,20 +746,17 @@ function fitReport(a) {
   return `<div class="scroll"><table class="fit"><thead><tr><th>school</th><th>overall</th>${keys.map(k => `<th>${FITLAB[k].toLowerCase()}</th>`).join('')}</tr></thead><tbody>${a.fit.map(f => `<tr><td><div class="nm">${esc(f.n)}</div>${f.src === 'programfit' && f.note ? `<small class="mono">${esc(f.note.toLowerCase())}</small>` : ''}</td><td><span class="score${f.overall >= 85 ? ' hi' : ''}">${f.overall ?? '–'}</span></td>${keys.map(k => { const v = f.scores?.[k]; return `<td>${v != null ? `<div class="fbar"><i style="width:${v}%;background:${v >= 85 ? 'var(--lime)' : v >= 70 ? 'var(--ink)' : 'var(--amber)'}"></i></div><span class="mono">${v}</span>` : '<span class="mono">–</span>'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 function pfPanel(a) {
-  const run = `<a class="btn sm go" href="${pfLink(a, 'legacy=' + a.id)}">${a.pf ? 'Run again' : 'Run ProgramFit'}</a>`;
-  if (!a.pf) return panel('ProgramFit', run, empty('No run synced yet. Run ProgramFit for ' + esc(a.first) + ' and the school fits land here.'), 's12');
-  const s = a.pf.sum || {}, top = s.top || [], c = s.counts || {};
-  return panel('ProgramFit', `<a class="btn sm" href="${pfLink(a, 'results:' + encodeURIComponent(a.pf.id))}">Open full report</a>${run}`,
-    `<div class="kpis k4 inner">${kpi('top fit', top[0] ? top[0].fit : '–', top[0] ? top[0].name : '', 'hot')}${kpi('schools recommended', c.recommended ?? top.length, c.evaluated ? 'of ' + c.evaluated + ' checked' : '')}${kpi('last run', s.runAt ? stamp(s.runAt) : '–', s.trigger ? String(s.trigger).toLowerCase() : '')}${kpi('synced', a.pf.at ? stamp(a.pf.at) : '–', (s.archetypes || []).join(', ').toLowerCase())}</div>
-    ${top.length ? hbars(top.slice(0, 8).map(t => ({ label: t.name + (t.level ? ' · ' + t.level : ''), value: Math.round(t.fit), color: t.fit >= 75 ? 'var(--lime)' : t.fit >= 60 ? 'var(--ink)' : 'var(--amber)' }))) : ''}`, 's12');
+  const open = a.pf ? `<a class="btn sm go" href="${pfLink(a, 'results:' + encodeURIComponent(a.pf.id))}">Open ${esc(a.first)}'s ProgramFit run</a>` : '';
+  const run = `<a class="btn sm${a.pf ? '' : ' go'}" href="${pfLink(a, 'legacy=' + a.id)}">${a.pf ? 'Run again' : 'Run ProgramFit'}</a>`;
+  return panel('ProgramFit', open + run, `<p class="hsmsg">${a.pf ? 'Last run ' + esc(stamp(a.pf.sum?.runAt || a.pf.at)) + '. The full report lives in ProgramFit, so you can weigh it against what you know.' : 'No ProgramFit run yet for ' + esc(a.first) + '.'}</p>`, 's7');
 }
 function matchList(a) {
   const ms = matches(a).slice(0, 6);
-  if (!ms.length) return empty('Add ProgramFit scores or staff intel on schools to get matches.');
+  if (!ms.length) return empty('Add staff intel on schools, or schools in play, to get matches.');
   return ms.map((m, i) => `<div class="match"><span class="rank">${i + 1}</span><div><p><b>${esc(m.n)}</b> ${m.inPlay ? '<span class="tag">in play</span>' : ''}</p><small>${esc(m.why.join(' · '))}</small>
-    <div class="mbreak"><span style="width:${.55 * m.fit}%;background:var(--lime)" title="ProgramFit"></span><span style="width:${.25 * m.rel}%;background:var(--ink)" title="Staff relationship"></span><span style="width:${.15 * m.need}%;background:var(--amber)" title="Position need"></span><span style="width:${.05 * m.money}%;background:var(--blue)" title="NIL budget"></span></div></div>
+    <div class="mbreak"><span style="width:${.6 * m.rel}%;background:var(--lime)" title="Staff relationship"></span><span style="width:${.3 * m.need}%;background:var(--amber)" title="Position need"></span><span style="width:${.1 * m.money}%;background:var(--blue)" title="NIL budget"></span></div></div>
     <span class="mscore">${m.total}</span><span class="macts">${m.inPlay ? '' : `<button class="btn sm" type="button" data-addschool="${m.sid}">Add</button>`}<button class="btn sm" type="button" data-intel="${m.sid}">Intel</button></span></div>`).join('') +
-    `<div class="legend" style="margin-top:12px"><span><span class="dot" style="background:var(--lime)"></span>ProgramFit 55%</span><span><span class="dot" style="background:var(--ink)"></span>staff relationship 25%</span><span><span class="dot" style="background:var(--amber)"></span>position need 15%</span><span><span class="dot" style="background:var(--blue)"></span>NIL budget 5%</span></div>`;
+    `<div class="legend" style="margin-top:12px"><span><span class="dot" style="background:var(--lime)"></span>staff relationship 60%</span><span><span class="dot" style="background:var(--amber)"></span>position need 30%</span><span><span class="dot" style="background:var(--blue)"></span>NIL budget 10%</span></div>`;
 }
 function socialBlock(a) {
   const s = a.score;
@@ -716,10 +793,9 @@ async function vAthlete(a) {
   const tabs = [['overview', 'Overview'], ['stats', 'Stats & grades'], ['fit', 'Recruiting & fit'], ['social', 'Social & content'], ['contracts', 'Contract vault'], ['contact', 'Contact history']];
   let body = '';
   if (ptab === 'fit') body = `<div class="dash">
-      ${panel('Recommended schools', '<span class="mono">ProgramFit + staff intel</span>', matchList(a), 's7')}
+      ${panel('Recommended schools', '<span class="mono">staff intel + schools in play</span>', matchList(a), 's7')}
       ${panel(a.lvl === 'hs' ? 'Offers & visits' : 'Schools in play', '<button class="btn sm" type="button" data-act="add-school">Add school</button>', schoolTable(a), 's5')}
-      ${pfPanel(a)}
-      ${panel('School fit scores', '<button class="btn sm" type="button" data-act="add-fit">Add fit</button>', fitReport(a), 's12')}</div>`;
+      ${pfPanel(a)}</div>`;
   else if (ptab === 'social') body = socialBlock(a) + `<div class="dash mt">
       ${panel('Feed', '<button class="btn sm" type="button" data-act="add-post-log">Log post</button>', feed(a), 's5')}
       ${panel('Post queue', '<button class="btn sm go" type="button" data-act="new-post-a">New post</button>', queueTable(q, false), 's7')}
@@ -738,6 +814,7 @@ async function vAthlete(a) {
       ${panel('Activity', '<span class="mono"><span class="pulse"></span>live</span>', `<div class="logwrap">${ups.slice(0, 8).map(u => logRow(u, false)).join('') || empty('Nothing logged yet.')}</div>`, 's5 flush')}
       ${panel('Open tasks', `<span class="mono">${tasks.length}</span>`, tasks.map(t => taskRow(t, false)).join('') || empty('Nothing open.'), 's4')}
       ${panel('Contacts', '<button class="btn sm" type="button" data-act="add-contact">Add</button>', a.contacts.map(c => `<div class="kv"><span>${esc(c.n)} <span class="mono">· ${esc(c.r.toLowerCase())}</span></span><span class="tapcol">${phoneLinks(c.ph)}${emailLink(c.em)}${!c.ph && !c.em ? '–' : ''}</span></div>`).join('') || empty('No contacts yet.'), 's4')}
+      ${headshotPanel(a)}
       ${panel('Private details', priv ? '<button class="btn sm" type="button" data-act="edit-private">Edit</button>' : '', priv ? (pv.map(([k, v]) => `<div class="kv"><span>${k}</span><span>${/phone/i.test(k) ? phoneLinks(v) : /email/i.test(k) ? emailLink(v) : esc(v)}</span></div>`).join('') || empty('Nothing saved yet.')) : `<div class="lock">${lockIcon()}Hidden for your role.</div>`, 's4')}
     </div>`;
   return `<a class="back" href="${a.lvl === 'hs' ? '#recruiting' : '#portal'}">← ${a.lvl === 'hs' ? 'recruiting' : 'portal board'}</a>
@@ -778,14 +855,10 @@ function audibleAnswer(raw) {
   const link = x => `<a href="#a-${x.id}">${esc(fullName(x))}</a>`;
   if (/^(help|what can you do|\?)$/.test(q)) return 'I read everything in Legacy ARM. Try: <b>brief me</b>, <b>who needs a check-in</b>, <b>best schools for Marcus</b>, <b>tell me about Jalen</b>, <b>what\'s overdue</b>, <b>deals ending</b>, <b>prospects</b>, <b>what\'s this week</b>, or start with <b>log</b> to file a quick update.';
   if (/^log |^note |^update /.test(q)) { setTimeout(() => { closeAudible(); openLog(raw.replace(/^(log|note|update)\s+/i, '')); readNote(); }, 50); return 'Opening a quick update with that note so you can check it before it files.'; }
-  if (a && /(programfit|program fit|run)/.test(q)) {
-    if (!a.pf) return `${link(a)} has no ProgramFit run synced yet. <a href="${pfLink(a, 'legacy=' + a.id)}">Run ProgramFit</a> and the school fits land on the Recruiting & fit tab.`;
-    const t = (a.pf.sum?.top || []).slice(0, 3);
-    return `${link(a)}'s last ProgramFit run (${stamp(a.pf.sum?.runAt || a.pf.at)}) puts ${t.map(x => `<b>${esc(x.name)}</b> ${Math.round(x.fit)}`).join(', ') || 'no schools'} on top. <a href="${pfLink(a, 'results:' + encodeURIComponent(a.pf.id))}">Open the full report</a>.`;
-  }
+  if (a && /(programfit|program fit|run)/.test(q)) return a.pf ? `<a href="${pfLink(a, 'results:' + encodeURIComponent(a.pf.id))}">Open ${esc(a.first)}'s ProgramFit run</a> (last run ${stamp(a.pf.sum?.runAt || a.pf.at)}).` : `${link(a)} has no ProgramFit run yet. <a href="${pfLink(a, 'legacy=' + a.id)}">Run ProgramFit</a>.`;
   if (a && /(school|match|fit|where|best)/.test(q)) {
     const ms = matches(a).slice(0, 3);
-    return ms.length ? `Best fits for ${link(a)}:<ol>${ms.map(m => `<li><b>${esc(m.n)}</b> · ${m.total} <span class="mono">${esc(m.why.slice(0, 3).join(', '))}</span></li>`).join('')}</ol>${ms[0].hasFit ? '' : 'Some of these have no ProgramFit scores yet, so they lean on staff intel.'}` : `I don't have ProgramFit scores or staff intel for ${link(a)}'s options yet.`;
+    return ms.length ? `Best fits for ${link(a)}:<ol>${ms.map(m => `<li><b>${esc(m.n)}</b> · ${m.total} <span class="mono">${esc(m.why.slice(0, 3).join(', '))}</span></li>`).join('')}</ol>From staff intel and schools in play. ProgramFit runs open from the Recruiting & fit tab.` : `I don't have staff intel or schools in play for ${link(a)} yet.`;
   }
   if (a && /(contact|talk|call|last)/.test(q)) { const c = UPDATES.filter(u => u.a === a.id && u.cat === 'contact'); return `Last contact with ${link(a)} was ${contactTxt(a).toLowerCase()}${c[0] ? `: "${esc(c[0].text)}" (${esc(METH[c[0].method] || c[0].method || 'note')})` : ''}. ${quiet(a) ? 'That\'s past the ' + a.every + '-day goal, so a check-in is due.' : 'That\'s within the ' + a.every + '-day goal.'}`; }
   if (a && /(stat|yard|tackle|grade|pff|numbers)/.test(q)) { const b = a.stats.find(x => x.source !== 'pff'), g = a.stats.find(x => x.source === 'pff'); return b || g ? `${link(a)}${b ? ` in ${b.season}: ${flatStats(b.stats).slice(0, 5).map(([c, k, v]) => esc((STATLAB[k] || k).toLowerCase()) + ' ' + esc(v)).join(', ')}.` : '.'}${g?.stats?.overall != null ? ` PFF overall ${g.stats.overall} (${g.season}).` : ''}` : `No stats are saved for ${link(a)} yet. Add them on the Stats tab.`; }
@@ -904,13 +977,13 @@ async function render() {
   const h = (location.hash || '#desk').slice(1);
   const a = h.startsWith('a-') ? byId(h.slice(2)) : null;
   if (a && a.id !== lastAth) { ptab = 'overview'; lastAth = a.id; }
-  const route = a ? (a.lvl === 'hs' ? 'recruiting' : a.lvl === 'pro' ? 'athletes' : 'portal') : (ROUTES.includes(h) ? h : 'desk');
+  const route = a ? (a.lvl === 'hs' ? 'recruiting' : a.lvl === 'pro' ? 'athletes' : 'portal') : (ROUTES.includes(h) ? h : h === 'headshots' ? 'athletes' : 'desk');
   const badge = { portal: A.filter(x => x.lvl === 'college' && ['entered', 'visiting'].includes(x.portal?.stage)).length, tasks: TASKS.filter(t => t.who === me.id && !t.done).length, prospects: PROSPECTS.filter(p => p.next_step_on && !['signed', 'passed'].includes(p.stage) && offset(p.next_step_on) <= 0).length, content: MEDIA.filter(m => m.status === 'new').length, team: Object.values(PEOPLE).filter(p => p.role === 'pending').length };
   $('nav').innerHTML = NAV.map(([g, items]) => `<div class="ng"><span class="mono">${g.toLowerCase()}</span>${items.filter(([k]) => k !== 'contracts' || canMoney()).map(([k, t]) => `<a href="#${k}" class="${k === route ? 'on' : ''}">${t}${badge[k] ? `<i>${badge[k]}</i>` : ''}</a>`).join('')}${g === 'Athletes' ? `<a href="${PF_URL}" class="ext">ProgramFit<i>↗</i></a>` : ''}${g === 'Business' ? `<a href="${STUDIO_URL}" class="ext">Legacy Studio<i>↗</i></a>` : ''}</div>`).join('');
   renderTabs(route, badge);
   const seq = ++renderSeq;
-  const html = a ? await vAthlete(a) : ({ desk: vDesk, portal: vPortal, athletes: vAthletes, recruiting: vRecruiting, prospects: vProspects, deals: vDeals, contracts: vContracts, content: vContent, tasks: vTasks, calendar: vCalendar, team: vTeam })[route]();
-  if (seq === renderSeq) { $('view').innerHTML = html; loadThumbs(); loadAvatars(); }
+  const html = a ? await vAthlete(a) : h === 'headshots' ? vHeadshots() : ({ desk: vDesk, portal: vPortal, athletes: vAthletes, recruiting: vRecruiting, prospects: vProspects, deals: vDeals, contracts: vContracts, content: vContent, tasks: vTasks, calendar: vCalendar, team: vTeam })[route]();
+  if (seq === renderSeq) { $('view').innerHTML = html; loadThumbs(); loadAvatars(); if (h === 'headshots' && HSGO) { const g = byId(HSGO); HSGO = null; if (g) findHeadshot(g).then(() => paintHS(g)); } }
 }
 const current = () => { const h = location.hash.slice(1); return h.startsWith('a-') ? byId(h.slice(2)) : null; };
 
@@ -1353,16 +1426,8 @@ Object.assign(ACTIONS, {
   'add-contract': () => contractForm(null),
   'add-contract-a': () => contractForm(current()?.id),
   'add-legacy-a': () => { const a = current(); if (a) contractForm(a.id, { formTitle: 'Agreement with Legacy', title: 'Agency representation agreement', kind: 'agency', party: 'Legacy Sports Advisors' }); },
-  'upload-photo': async () => {
-    const a = current(); if (!a) return;
-    const file = await pickFile('image/*'); if (!file) return;
-    try {
-      const blob = await squareJpeg(file);
-      const path = 'media/' + a.id + '/profile-' + Date.now() + '.jpg';
-      throwIf(await sb.storage.from('athlete-files').upload(path, blob, { contentType: 'image/jpeg' }));
-      await run(sb.from('athletes').update({ photo_path: path }).eq('id', a.id), 'Photo saved');
-    } catch (e) { fail(e, 'Photo didn\'t save'); }
-  },
+  'upload-photo': () => { const a = current(); if (a) uploadHeadshot(a); },
+  'hs-all': () => hsAll(),
   'add-stats': () => {
     const a = current(); if (!a) return;
     openForm('Season stats for ' + a.first, [
@@ -1415,7 +1480,7 @@ Object.assign(ACTIONS, {
 });
 
 function bindView(view) {
-  view.addEventListener('click', e => {
+  view.addEventListener('click', async e => {
     const g = s => e.target.closest(s);
     let el;
     if ((el = g('[data-etask]'))) { const t = TASKS.find(x => x.id === el.dataset.etask); if (t) taskForm(t.a, t); return; }
@@ -1450,6 +1515,41 @@ function bindView(view) {
         await refresh(r.data === 'access_removed' ? (p.full_name || 'They') + ' can no longer get in' : (p.full_name || 'Account') + ' removed');
       }, 'Remove');
       return;
+    }
+    if ((el = g('[data-hsup]'))) { const a = byId(el.dataset.hsup); if (a) uploadHeadshot(a); return; }
+    if ((el = g('[data-hsgo]'))) { HSGO = el.dataset.hsgo; return; }
+    if ((el = g('[data-hsskip]'))) { const a = byId(el.dataset.hsskip); delete HS[a.id]; paintHS(a); return; }
+    if ((el = g('[data-hsfind]'))) {
+      const a = byId(el.dataset.hsfind); if (!a) return;
+      const inp = document.querySelector(`[data-hsurl="${a.id}"]`), val = (inp?.value || '').trim();
+      if (val && val !== a.roster) {
+        if (!/^https:\/\/[^\s/]+\.[^\s/]+\//i.test(val + '/') || /instagram|facebook|twitter|x\.com|tiktok|snapchat/i.test(val)) { toast('Paste the player\'s page on the team\'s official site, starting with https://'); return; }
+        const r = await sb.from('athletes').update({ roster_url: val }).eq('id', a.id); if (r.error) { fail(r.error, 'Link didn\'t save'); return; }
+        a.roster = val;
+      }
+      if (!a.roster && !hsSchoolRoster(a)) { toast('Paste ' + a.first + '\'s roster page link first.'); return; }
+      el.disabled = true; await findHeadshot(a); paintHS(a); return;
+    }
+    if ((el = g('[data-hsok]'))) {
+      const a = byId(el.dataset.hsok), h = HS[a?.id]; if (!a || h?.st !== 'ready') return;
+      el.disabled = true;
+      try { await saveHeadshot(a, h.shot, seasonNow(), h.source); HS[a.id] = { st: 'saved' }; await refresh('Headshot saved for ' + fullName(a)); }
+      catch (e) { el.disabled = false; fail(e, 'Headshot didn\'t save'); }
+      return;
+    }
+    if ((el = g('[data-hsuse]'))) {
+      const id = el.dataset.hsuse, a = current(), x = a?.shots.find(y => y.id === id); if (!x) return;
+      await run(sb.from('athletes').update({ photo_path: x.path }).eq('id', a.id), 'Using the ' + x.season + ' headshot'); return;
+    }
+    if ((el = g('[data-hsdel]'))) {
+      const id = el.dataset.hsdel, a = current(), x = a?.shots.find(y => y.id === id); if (!x) return;
+      openForm('Delete the ' + x.season + ' headshot?', [{ id: 'ok', label: 'Yes, delete this headshot', type: 'checkbox', wide: true }], async v => {
+        if (!v.ok) throw new Error('Tick the box to confirm.');
+        throwIf(await sb.from('athlete_photos').delete().eq('id', id));
+        await sb.storage.from('athlete-files').remove([x.path]);
+        if (a.photo === x.path) { const next = a.shots.find(y => y.id !== id); throwIf(await sb.from('athletes').update({ photo_path: next ? next.path : null }).eq('id', a.id)); }
+        await refresh('Headshot deleted');
+      }, 'Delete headshot'); return;
     }
     if ((el = g('[data-delq]'))) { const id = el.dataset.delq, item = QUEUE.find(x => x.id === id); openForm('Delete this post?', [{ id: 'info', type: 'note', wide: true, value: '"' + ((item?.caption || '(no caption)').slice(0, 120)) + '" comes off the queue for good. Any photos or video stay in the athlete\'s media.' }, { id: 'ok', label: 'Yes, delete this post', type: 'checkbox', wide: true }], async v => { if (!v.ok) throw new Error('Tick the box to confirm.'); throwIf(await sb.from('content_queue').delete().eq('id', id)); await refresh('Post deleted'); }, 'Delete post'); return; }
     if ((el = g('[data-posted]'))) { run(sb.from('content_queue').update({ status: 'posted' }).eq('id', el.dataset.posted), 'Marked posted'); return; }

@@ -10,7 +10,7 @@ function makeMock(role){
     profiles:[{id:U,full_name:'Demo Agent',email:'demo@example.com',role:'admin',can_view_finances:true,can_view_private:true,created_at:'1'},{id:H,full_name:'Demo Intern',email:'intern@example.com',role:'intern',can_view_finances:false,can_view_private:false,created_at:'2'},{id:PT,full_name:'Demo Photographer',email:'photo@example.com',role:'partner',can_view_finances:false,can_view_private:false,created_at:'3'},{id:PN,full_name:'New Sign-up',email:'new@example.com',role:'pending',can_view_finances:false,can_view_private:false,created_at:'4'}],
     schools:[{id:'s1',name:'Texas State',kind:'college'},{id:'s2',name:'SMU',kind:'college'},{id:'s3',name:'Baylor',kind:'college'},{id:'s4',name:'Lakeview HS',kind:'high_school'}],
     athletes:[],portal_entries:[],recruiting:[],contacts:[],updates:[],tasks:[],key_dates:[],alerts:[],deals:[],
-    athlete_private:[], inbox:[], program_fit:[], athlete_stats:[], school_intel:[], social_accounts:[], social_snapshots:[], social_posts:[], media:[], content_queue:[], prospects:[], athlete_partners:[], contracts:[]
+    athlete_private:[], inbox:[], program_fit:[], athlete_stats:[], athlete_photos:[], school_intel:[], social_accounts:[], social_snapshots:[], social_posts:[], media:[], content_queue:[], prospects:[], athlete_partners:[], contracts:[]
   };
   const S=n=>{let s=db.schools.find(x=>x.name===n);if(!s){s={id:'s'+db.schools.length+1,name:n,kind:/HS$/.test(n)?'high_school':'college'};db.schools.push(s);}return s.id;};
   const ago=d=>new Date(Date.now()-d*864e5).toISOString();
