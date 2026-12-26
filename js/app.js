@@ -716,7 +716,7 @@ function vTeam() {
     <td>${['admin', 'agent', 'intern'].includes(p.role) ? (ad ? `<input type="checkbox" class="cb" data-flag="can_view_private" data-pid="${p.id}" ${p.role === 'admin' || p.can_view_private ? 'checked' : ''} ${p.role === 'admin' ? 'disabled' : ''} aria-label="Private details">` : (p.role === 'admin' || p.can_view_private ? 'Yes' : 'No')) : '<span class="mono">–</span>'}</td>
     <td>${p.role === 'partner' ? `${PARTNERS.filter(x => x.profile_id === p.id).map(x => esc(byId(x.athlete_id) ? fullName(byId(x.athlete_id)) : '')).join(', ') || '<span class="mono">none</span>'}${ad ? ` <button class="btn sm" type="button" data-assign="${p.id}">Assign</button>` : ''}` : '<span class="mono">–</span>'}</td>${ad ? `<td>${p.id !== me.id ? `<button class="btn sm del" type="button" data-rmuser="${p.id}" aria-label="Remove ${esc(p.full_name)}">Remove</button>` : ''}</td>` : ''}</tr>`).join('')}
   </tbody></table></div>`)}
-  ${panel('Assistants and integrations', '', `<div class="kv"><span>Audible (in-app assistant)</span><span>on · AI answers from your Legacy ARM data (free Gemini, Groq as backup)</span></div><div class="kv"><span>Sprout Social (social stats and posting)</span><span>needs your Sprout account</span></div><div class="kv"><span>DocuSign (e-signatures)</span><span>needs your DocuSign account</span></div><div class="kv"><span>Mr. Malloy's assistant and Claude</span><span>add updates and tasks with add_update and add_task</span></div>`, 'mt')}`;
+  ${panel('Assistants and integrations', '', `<div class="kv"><span>Audible (in-app assistant)</span><span>on · AI answers from your Legacy ARM data (free Gemini)</span></div><div class="kv"><span>Sprout Social (social stats and posting)</span><span>needs your Sprout account</span></div><div class="kv"><span>DocuSign (e-signatures)</span><span>needs your DocuSign account</span></div><div class="kv"><span>Mr. Malloy's assistant and Claude</span><span>add updates and tasks with add_update and add_task</span></div>`, 'mt')}`;
 }
 
 /* ---------------- athlete 360 ---------------- */
@@ -887,7 +887,7 @@ function drawChat() {
   $('chatlog').innerHTML = CHAT.map(m => `<div class="msg ${m.who}">${m.who === 'bot' ? m.html : esc(m.text)}</div>`).join('') || `<div class="msg bot hello">${BOT(40)}<span>I'm <b>Audible</b>, your play-caller. Ask about any athlete, school match, deal, prospect or what's due. Ask me anything in plain words. I answer from what's in Legacy ARM, and start with <b>log</b> to file a quick update.</span></div>`;
   $('chatlog').scrollTop = 1e6;
 }
-// Audible's AI answers come from the 'audible' server function (free Gemini, Groq as backup).
+// Audible's AI answers come from the 'audible' server function (free Gemini).
 // Quick commands, the demo and any AI error use the built-in answers above.
 function audMd(t) {
   const ids = new Set(A.map(x => x.id));

@@ -1,5 +1,5 @@
 // Audible: Legacy ARM's assistant, powered by the team's free Gemini key (secret GEMINI_API_KEY, shared with Legacy Studio).
-// Groq (secret GROQ_API_KEY) is the backup when Gemini is out of free requests. If both fail, the app uses its built-in answers.
+// Groq stays reserved for Legacy Studio (Avy's call). If Gemini fails or is out of free requests, the app uses its built-in answers.
 // The data Audible sees is read here with the caller's own login, so the database's role rules decide what it gets:
 // people without deal access get no deal amounts, contracts or school NIL budgets. Phone numbers, emails and
 // private athlete details are never sent. Keys never leave Supabase.
@@ -14,7 +14,6 @@ const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: 
 
 // Flash-lite first: it has the most free requests a day, which leaves room for Legacy Studio.
 const GEMINI = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-2.5-flash'];
-const GROQ = ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'llama-3.1-8b-instant'];
 
 const SYSTEM = (who: string, role: string, money: boolean, today: string) => `You are Audible, the assistant inside Legacy ARM (athlete relationship management) for Legacy Sports Advisors, a football agency working with college players (transfer portal, NIL deals) and high school recruits. You talk like a sharp, friendly play-caller: confident, quick, a little witty, never corny. You're talking with ${who} (${role}). Today is ${today}.
 
@@ -41,20 +40,6 @@ async function gemini(key: string, system: string, history: any[], user: string)
     err = 'gemini ' + model + ' ' + r.status + ' ' + (await r.text()).slice(0, 160);
     console.log(err);
     if (r.status === 400 && /API key/i.test(err)) break;
-  }
-  throw new Error(err);
-}
-async function groq(key: string, system: string, history: any[], user: string) {
-  let err = '';
-  for (const model of GROQ) {
-    const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, temperature: 0.4, max_completion_tokens: 900, messages: [{ role: 'system', content: system }, ...history.map(h => ({ role: h.role === 'user' ? 'user' : 'assistant', content: h.text })), { role: 'user', content: user }] })
-    });
-    if (r.ok) { const j = await r.json(); const t = (j.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim(); if (t) return { text: t, model }; continue; }
-    err = 'groq ' + model + ' ' + r.status + ' ' + (await r.text()).slice(0, 160);
-    console.log(err);
-    if (r.status === 401) break;
   }
   throw new Error(err);
 }
@@ -112,8 +97,8 @@ Deno.serve(async (req) => {
     const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: req.headers.get('Authorization') || '' } } });
     const ok = await sb.rpc('is_team_member');
     if (ok.error || ok.data !== true) return json({ error: 'not_team' }, 403);
-    const GEM = Deno.env.get('GEMINI_API_KEY'), GRQ = Deno.env.get('GROQ_API_KEY');
-    if (!GEM && !GRQ) return json({ error: 'no_key' });
+    const GEM = Deno.env.get('GEMINI_API_KEY');
+    if (!GEM) return json({ error: 'no_key' });
     const body = await req.json();
     const message = String(body.message || '').slice(0, 1500).trim();
     if (!message) return json({ error: 'empty' }, 400);
@@ -126,8 +111,7 @@ Deno.serve(async (req) => {
     const history = (Array.isArray(body.history) ? body.history : []).slice(-8).map((h: any) => ({ role: h.role === 'user' ? 'user' : 'model', text: String(h.text || '').slice(0, 1200) })).filter((h: any) => h.text);
     const user = `Legacy ARM data (JSON):\n${JSON.stringify(data).slice(0, 60000)}\n\nQuestion: ${message}`;
     let out: { text: string; model: string } | null = null, by = '';
-    if (GEM) { try { out = await gemini(GEM, system, history, user); by = 'Gemini'; } catch (e) { console.log('gemini failed: ' + String(e).slice(0, 200)); } }
-    if (!out && GRQ) { try { out = await groq(GRQ, system, history, user); by = 'Groq'; } catch (e) { console.log('groq failed: ' + String(e).slice(0, 200)); } }
+    try { out = await gemini(GEM, system, history, user); by = 'Gemini'; } catch (e) { console.log('gemini failed: ' + String(e).slice(0, 200)); }
     console.log(JSON.stringify({ by, model: out?.model || null, money, athletes: data.athletes.length }));
     if (!out) return json({ error: 'ai_unavailable' });
     return json({ reply: out.text, by, model: out.model });
