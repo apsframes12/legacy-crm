@@ -215,7 +215,9 @@ const AVURL = {};
 async function loadAvatars() {
   const els = [...document.querySelectorAll('[data-avatar]')]; if (!els.length) return;
   const need = [...new Set(els.map(e => e.dataset.avatar))].filter(p => !AVURL[p] || AVURL[p].t < Date.now() - 50 * 60e3);
-  if (need.length) { const r = await sb.storage.from('athlete-files').createSignedUrls(need, 3600); (r.data || []).forEach((x, i) => { if (x.signedUrl) AVURL[need[i]] = { u: x.signedUrl, t: Date.now() }; }); }
+  const inDb = need.filter(p => p.startsWith('db:')), inStore = need.filter(p => !p.startsWith('db:'));
+  if (inDb.length) { const r = await sb.from('athlete_photo_blobs').select('path,mime,data').in('path', inDb.map(p => p.slice(3))); (r.data || []).forEach(x => { AVURL['db:' + x.path] = { u: 'data:' + x.mime + ';base64,' + x.data, t: Date.now() + 1e12 }; }); }
+  if (inStore.length) { const r = await sb.storage.from('athlete-files').createSignedUrls(inStore, 3600); (r.data || []).forEach((x, i) => { if (x.signedUrl) AVURL[inStore[i]] = { u: x.signedUrl, t: Date.now() }; }); }
   els.forEach(e => { const u = AVURL[e.dataset.avatar]?.u; if (!u) return; if (/-cut\.(webp|png)$/.test(e.dataset.avatar)) { e.style.setProperty('--img', `url("${u}")`); e.classList.add('img', 'cut'); } else { e.style.backgroundImage = `url("${u}")`; e.classList.add('img'); } });
 }
 /* ---------------- headshots ---------------- */
@@ -1546,7 +1548,7 @@ function bindView(view) {
       openForm('Delete the ' + x.season + ' headshot?', [{ id: 'ok', label: 'Yes, delete this headshot', type: 'checkbox', wide: true }], async v => {
         if (!v.ok) throw new Error('Tick the box to confirm.');
         throwIf(await sb.from('athlete_photos').delete().eq('id', id));
-        await sb.storage.from('athlete-files').remove([x.path]);
+        if (x.path.startsWith('db:')) await sb.from('athlete_photo_blobs').delete().eq('path', x.path.slice(3)); else await sb.storage.from('athlete-files').remove([x.path]);
         if (a.photo === x.path) { const next = a.shots.find(y => y.id !== id); throwIf(await sb.from('athletes').update({ photo_path: next ? next.path : null }).eq('id', a.id)); }
         await refresh('Headshot deleted');
       }, 'Delete headshot'); return;
