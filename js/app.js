@@ -25,6 +25,7 @@ const money = v => '$' + Number(v).toLocaleString('en-US');
 const ht = i => i ? Math.floor(i / 12) + '-' + (i % 12) : '';
 const pl = (n, w, ws) => n + ' ' + (n === 1 ? w : (ws || w + 's'));
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : '';
+const SHOWCR = new Set();
 const toast = msg => { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = 'none', 2800); };
 const fail = (e, what) => { console.error(e); toast((what || 'That didn\'t save') + ': ' + (e.message || e)); };
 
@@ -758,18 +759,20 @@ function vCalendar() {
 }
 
 function vTeam() {
-  const people = Object.values(PEOPLE), ad = isAdmin(), sample = A.some(a => a.sample);
-  const pend = people.filter(p => p.role === 'pending');
+  const isCR = p => p.role === 'pending' && p.signup_app === 'cutroom';
+  const crs = Object.values(PEOPLE).filter(isCR), people = Object.values(PEOPLE).filter(p => !isCR(p) || SHOWCR.has(p.id)), ad = isAdmin(), sample = A.some(a => a.sample);
+  const pend = people.filter(p => p.role === 'pending' && !isCR(p));
   const roles = ['admin', 'agent', 'intern', 'partner', 'pending'];
   return `<div class="pagehead"><div><p class="kicker">${pl(people.length, 'person', 'people')} · new sign-ups wait here until an admin approves them</p><h1>The <em>team.</em></h1></div><div class="acts">${ad && sample ? '<button class="btn" type="button" data-act="clear-sample">Clear sample data</button>' : ''}</div></div>
   ${pend.length ? `<div class="notice">${pl(pend.length, 'person', 'people')} waiting for approval: ${pend.map(p => esc(p.full_name)).join(', ')}. ${ad ? 'Pick a role below to let them in.' : 'An admin can approve them.'}</div>` : ''}
   ${panel('People and access', '<span class="mono">partners are outside agencies, like photographers. they can only upload media for athletes you assign.</span>', `<div class="scroll"><table class="stacked"><thead><tr><th>name</th><th>email</th><th>role</th><th>deal amounts</th><th>private details</th><th>partner for</th>${ad ? '<th></th>' : ''}</tr></thead><tbody>
-  ${people.map(p => `<tr><td><div class="nm">${esc(p.full_name)}${p.id === me.id ? ' <span class="mono">you</span>' : ''}</div></td><td style="color:var(--mute)">${esc(p.email)}</td>
+  ${people.map(p => `<tr><td><div class="nm">${esc(p.full_name)}${p.id === me.id ? ' <span class="mono">you</span>' : ''}${isCR(p) ? ' <span class="tag">cutroom sign-up</span>' : ''}</div></td><td style="color:var(--mute)">${esc(p.email)}</td>
     <td>${ad ? `<select data-role="${p.id}" aria-label="Role for ${esc(p.full_name)}">${roles.map(r => `<option value="${r}"${p.role === r ? ' selected' : ''}>${cap(r)}</option>`).join('')}</select>` : cap(p.role)}</td>
     <td>${['admin', 'agent', 'intern'].includes(p.role) ? (ad ? `<input type="checkbox" class="cb" data-flag="can_view_finances" data-pid="${p.id}" ${p.role === 'admin' || p.can_view_finances ? 'checked' : ''} ${p.role === 'admin' ? 'disabled' : ''} aria-label="Deal amounts">` : (p.role === 'admin' || p.can_view_finances ? 'Yes' : 'No')) : '<span class="mono">–</span>'}</td>
     <td>${['admin', 'agent', 'intern'].includes(p.role) ? (ad ? `<input type="checkbox" class="cb" data-flag="can_view_private" data-pid="${p.id}" ${p.role === 'admin' || p.can_view_private ? 'checked' : ''} ${p.role === 'admin' ? 'disabled' : ''} aria-label="Private details">` : (p.role === 'admin' || p.can_view_private ? 'Yes' : 'No')) : '<span class="mono">–</span>'}</td>
     <td>${p.role === 'partner' ? `${PARTNERS.filter(x => x.profile_id === p.id).map(x => esc(byId(x.athlete_id) ? fullName(byId(x.athlete_id)) : '')).join(', ') || '<span class="mono">none</span>'}${ad ? ` <button class="btn sm" type="button" data-assign="${p.id}">Assign</button>` : ''}` : '<span class="mono">–</span>'}</td>${ad ? `<td>${p.id !== me.id ? `<button class="btn sm del" type="button" data-rmuser="${p.id}" aria-label="Remove ${esc(p.full_name)}">Remove</button>` : ''}</td>` : ''}</tr>`).join('')}
   </tbody></table></div>`)}
+  ${crs.length && ad ? panel('Cutroom sign-ups', '', `<p class="mono">${pl(crs.length, 'person', 'people')} signed up for Cutroom, not Legacy ARM. Approve them in Cutroom. They stay out of the team list so nobody joins Legacy by mistake.</p>${crs.map(p => `<div class="kv"><span><b>${esc(p.full_name)}</b> <span class="mono">${esc(p.email)}</span></span><span>${SHOWCR.has(p.id) ? '<span class="mono">shown in the team list</span>' : `<button class="btn sm" type="button" data-showcr="${p.id}">They work with us</button>`}</span></div>`).join('')}`, 'mt') : ''}
   ${panel('Client lists', ad ? '<button class="btn sm" type="button" data-act="new-list">New list</button>' : '', (BOOKS.length ? BOOKS.map(b => { const mem = BMEM.filter(m => m.book_id === b.id).map(m => PEOPLE[m.user_id]).filter(Boolean), out = Object.values(PEOPLE).filter(p => ['admin', 'agent', 'intern'].includes(p.role) && !mem.includes(p)); return `<div class="kv blist"><span><b>${esc(b.name)}</b> <span class="mono">${pl(A.filter(x => x.book === b.id).length, 'athlete')} you can see</span></span><span class="chipline">${mem.map(p => `<span class="pchip">${esc(p.full_name || p.name)}${ad ? `<button type="button" data-bmdel="${p.id}" data-bid="${b.id}" aria-label="Take ${esc(p.full_name)} off ${esc(b.name)}">×</button>` : ''}</span>`).join('')}${ad && out.length ? `<select data-bmadd="${b.id}" aria-label="Add someone to ${esc(b.name)}"><option value="">Add person</option>${out.map(p => `<option value="${p.id}">${esc(p.full_name)}</option>`).join('')}</select>` : ''}</span></div>`; }).join('') : empty('No lists yet.')) + '<p class="lede" style="margin:12px 0 0">Everyone sees the athletes on the lists they\'re on, plus athletes shared with them one by one. Tasks marked for everyone show to the whole team.</p>', 'mt')}
   ${panel('Assistants and integrations', '', `<div class="kv"><span>Audible (in-app assistant)</span><span>on · AI answers from your Legacy ARM data (free Gemini)</span></div><div class="kv"><span>Sprout Social (social stats and posting)</span><span>needs your Sprout account</span></div><div class="kv"><span>DocuSign (e-signatures)</span><span>needs your DocuSign account</span></div><div class="kv"><span>Mr. Malloy's assistant and Claude</span><span>add updates and tasks with add_update and add_task</span></div>`, 'mt')}`;
 }
@@ -1635,6 +1638,7 @@ function bindView(view) {
       if (!a.roster && !hsSchoolRoster(a)) { toast('Paste ' + a.first + '\'s roster page link first.'); return; }
       el.disabled = true; await findHeadshot(a); paintHS(a); return;
     }
+    if ((el = g('[data-showcr]'))) { SHOWCR.add(el.dataset.showcr); render(); return; }
     if ((el = g('[data-hsok]'))) {
       const a = byId(el.dataset.hsok), h = HS[a?.id]; if (!a || h?.st !== 'ready') return;
       el.disabled = true;
