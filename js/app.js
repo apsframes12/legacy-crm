@@ -1180,7 +1180,7 @@ function portalPanel(a) {
     <td><button class="btn sm" type="button" data-file="${esc(k.file_path)}">Open</button> <button class="btn sm del" type="button" data-aprm="${k.id}">Remove</button></td></tr>`).join('')}</tbody></table></div>` : empty('No contract on ' + esc(a.first) + '\'s page yet. Upload the PDF, then choose Show it when it\'s ready.');
   const qlist = qs.length ? `<div class="apq">${qs.slice(0, 12).map(x => `<div class="apqi"><div><b>"${esc(x.question)}"</b><span class="mono">${esc(stampDay(x.created_at))} · ${x.answered ? 'answered by Audible' : x.status === 'open' ? 'needs an agent' : 'handled'}</span></div>${x.status === 'open' ? `<button class="btn sm" type="button" data-apq="${x.id}">Mark answered</button>` : ''}</div>`).join('')}</div>` : '';
   return panel('Athlete contract page' + (open.length ? ` <i class="cnt">${open.length}</i>` : ''), right,
-    `<div class="apline">${status}<span class="mono">${esc(athletePageUrl())}</span></div>${table}${qs.length ? `<h3 class="aph">Their questions${open.length ? ' · ' + open.length + ' need an agent' : ''}</h3>${qlist}` : ''}`, 's12 mt');
+    `<div class="apline">${status}<span class="mono">${esc(athletePageUrl())}</span></div>${table}${qs.length ? `<h3 class="aph">Their questions${open.length ? ' · ' + open.length + ' need an agent' : ''}</h3>${qlist}` : ''}`, 's12 appanel');
 }
 const stampDay = t => { const d = new Date(t); return MON[d.getMonth()] + ' ' + d.getDate(); };
 function inviteForm(a) {

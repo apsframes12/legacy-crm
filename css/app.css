@@ -648,3 +648,4 @@ td.prio{width:1%;white-space:nowrap;text-align:right}
 .qwarn{margin:0;font-size:13px;color:var(--amber);background:rgba(255,194,75,.08);border-radius:8px;padding:8px 10px}
 .qacts{display:flex;gap:8px;align-items:center;margin-top:auto;flex-wrap:wrap}
 @media (max-width:520px){.qagrid{grid-template-columns:1fr}}
+.appanel{margin-bottom:16px}
