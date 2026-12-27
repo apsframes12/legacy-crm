@@ -621,3 +621,9 @@ td.prio{width:1%;white-space:nowrap;text-align:right}
 .arw{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;border:1px solid var(--line);background:var(--bg2);color:var(--ink);cursor:pointer;transition:border-color .15s,color .15s}
 .arw:hover:not(:disabled){border-color:var(--lime);color:var(--lime)}
 .arw:disabled{opacity:.25;cursor:default}
+.chipline{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:flex-end}
+.pchip{display:inline-flex;align-items:center;gap:6px;padding:3px 6px 3px 10px;border:1px solid var(--line);border-radius:999px;font-size:12.5px}
+.pchip button{border:0;background:none;color:var(--mute);cursor:pointer;font-size:14px;line-height:1;padding:0 2px}
+.pchip button:hover{color:var(--red)}
+.chipline select{font-size:12.5px}
+.blist{align-items:center}
