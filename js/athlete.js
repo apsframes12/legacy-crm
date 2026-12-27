@@ -10,8 +10,7 @@ const sb = DEMO ? null : window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY
 const $ = id => document.getElementById(id);
 const root = $('root');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const MARK = '<svg width="26" height="26" viewBox="0 0 30 30" aria-hidden="true"><path d="M4 3h7v17h12l-3 7H4z" fill="#fff"/><path d="M15 3h11l-4 9h-7z" fill="#c8ff3d"/></svg>';
-const LOGO = `<a class="logo" href="./" aria-label="Legacy Sports Advisors">${MARK}<b>Legacy</b></a>`;
+const LOGO = '<a class="logo" href="./" aria-label="Legacy Sports Advisors"><img src="../icons/lsa-logo.png" alt="Legacy Sports Advisors" width="132" height="30"></a>';
 const params = new URLSearchParams(location.search);
 const PREVIEW = params.get('preview');
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';

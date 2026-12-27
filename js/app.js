@@ -33,18 +33,18 @@ const STAGES = [
   { k: 'considering', t: 'Considering', c: 'var(--grey)' },
   { k: 'entered', t: 'Entered', c: 'var(--ink)' },
   { k: 'visiting', t: 'Visiting', c: 'var(--amber)' },
-  { k: 'committed', t: 'Committed', c: 'var(--lime)' }
+  { k: 'committed', t: 'Committed', c: 'var(--neon)' }
 ];
 const stageOf = k => STAGES.find(s => s.k === k) || { k, t: cap(k), c: 'var(--dim)' };
 const RSTAGE = { interest: 'Interest', contact: 'Contact', offer: 'Offer', unofficial_visit: 'Unofficial visit', official_visit: 'Official visit', committed: 'Committed', signed: 'Signed', decommitted: 'Decommitted', declined: 'Declined' };
-const RCOL = { interest: 'var(--grey)', contact: 'var(--grey)', offer: 'var(--ink)', unofficial_visit: 'var(--amber)', official_visit: 'var(--amber)', committed: 'var(--lime)', signed: 'var(--lime)', decommitted: 'var(--red)', declined: 'var(--dim)' };
+const RCOL = { interest: 'var(--grey)', contact: 'var(--grey)', offer: 'var(--ink)', unofficial_visit: 'var(--amber)', official_visit: 'var(--amber)', committed: 'var(--neon)', signed: 'var(--neon)', decommitted: 'var(--red)', declined: 'var(--dim)' };
 const isVisit = s => s === 'official_visit' || s === 'unofficial_visit';
 const DKIND = { nil: 'NIL', endorsement: 'Endorsement', appearance: 'Appearance', social: 'Social', merch: 'Merch', camp: 'Camp', other: 'Other' };
 const KMAP = { portal_window: 'portal', visit: 'visit', meeting: 'meeting', signing_day: 'portal', deadline: 'portal', game: 'game', dead_period: 'other', quiet_period: 'other' };
 const KCOL = { portal: 'var(--lime)', visit: 'var(--amber)', game: 'var(--coral)', deal: 'var(--ink)', birthday: '#d9a6ff', meeting: 'var(--blue)', prospect: '#7fe0c8', other: 'var(--grey)' };
 const SEVC = { urgent: 'var(--red)', warning: 'var(--amber)', info: 'var(--blue)' };
 const SRC = { manual: 'Manual', quick_update: 'Quick update', assistant: 'Assistant', system: 'System' };
-const dealCol = s => s === 'active' || s === 'signed' ? 'var(--lime)' : s === 'completed' || s === 'lost' ? 'var(--grey)' : 'var(--amber)';
+const dealCol = s => s === 'active' || s === 'signed' ? 'var(--neon)' : s === 'completed' || s === 'lost' ? 'var(--grey)' : 'var(--amber)';
 
 /* ---------------- state ---------------- */
 let session = null, me = null;
@@ -408,14 +408,14 @@ function lineChart(pts, h = 150) {
   const X = i => i / (pts.length - 1) * W, Y = v => h - 14 - (v - min) / span * (h - 34);
   const line = pts.map((p, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(p.y).toFixed(1)).join(' ');
   return `<div class="line"><svg viewBox="0 0 ${W} ${h}" preserveAspectRatio="none" aria-hidden="true">
-    <defs><linearGradient id="lg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#c8ff3d" stop-opacity=".28"/><stop offset="1" stop-color="#c8ff3d" stop-opacity="0"/></linearGradient></defs>
-    <path d="${line} L ${W} ${h} L 0 ${h} Z" fill="url(#lg)"/><path d="${line}" fill="none" stroke="#c8ff3d" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+    <defs><linearGradient id="lg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#5b8dff" stop-opacity=".28"/><stop offset="1" stop-color="#5b8dff" stop-opacity="0"/></linearGradient></defs>
+    <path d="${line} L ${W} ${h} L 0 ${h} Z" fill="url(#lg)"/><path d="${line}" fill="none" stroke="#5b8dff" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
     <div class="lx">${pts.map(p => `<span>${esc(p.x)}</span>`).join('')}</div></div>`;
 }
 function spark(vals) {
   if (vals.length < 2) return '';
   const min = Math.min(...vals), max = Math.max(...vals), span = max - min || 1;
-  return `<svg class="spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><path d="${vals.map((v, i) => (i ? 'L' : 'M') + (i / (vals.length - 1) * 100).toFixed(1) + ' ' + (26 - (v - min) / span * 24).toFixed(1)).join(' ')}" fill="none" stroke="#c8ff3d" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
+  return `<svg class="spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><path d="${vals.map((v, i) => (i ? 'L' : 'M') + (i / (vals.length - 1) * 100).toFixed(1) + ' ' + (26 - (v - min) / span * 24).toFixed(1)).join(' ')}" fill="none" stroke="#5b8dff" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
 }
 function donut(parts, center) {
   const total = parts.reduce((n, p) => n + p.value, 0); let acc = 0;
@@ -551,7 +551,7 @@ function vPortal() {
 // Roster status (Avy's list) and the team's shared priority order.
 const RSTAT = {
   college: [['portal', 'Entered transfer portal', 'var(--lime)'], ['cruising', 'Cruising', 'var(--blue)'], ['developing', 'Developing', 'var(--amber)'], ['poor_fit', 'Poor fit school', 'var(--red)']],
-  hs: [['committed', 'Committed', 'var(--lime)'], ['recruiting', 'Recruiting', 'var(--blue)'], ['offered', 'Offered', 'var(--amber)']]
+  hs: [['committed', 'Committed', 'var(--neon)'], ['recruiting', 'Recruiting', 'var(--blue)'], ['offered', 'Offered', 'var(--amber)']]
 };
 const byPrio = (x, y) => (x.prio ?? 1e6) - (y.prio ?? 1e6) || x.last.localeCompare(y.last);
 function rstatCell(a) {
@@ -650,7 +650,7 @@ function vDeals() {
     <td>${m && d.v != null ? `<span class="money">${money(d.v)}</span>` : m ? '' : '<span class="mono">hidden</span>'}</td>${canMoney() ? `<td>${edBtn('data-edeal', d.id, 'Edit deal: ' + d.b)}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : empty('No deals yet.'), 'mt')}`;
 }
 
-const KSTAT = { draft: 'var(--grey)', sent: 'var(--amber)', signed: 'var(--lime)', expired: 'var(--red)', terminated: 'var(--dim)' };
+const KSTAT = { draft: 'var(--grey)', sent: 'var(--amber)', signed: 'var(--neon)', expired: 'var(--red)', terminated: 'var(--dim)' };
 const contractTable = (list, showA) => list.length ? `<div class="scroll"><table class="stacked"><thead><tr><th>contract</th>${showA ? '<th>athlete</th>' : ''}<th>type</th><th>status</th><th>term</th><th>value</th><th>e-sign</th><th>file</th></tr></thead><tbody>
   ${list.map(k => { const a = byId(k.athlete_id), end = offset(k.end_date); return `<tr><td><div class="nm">${esc(k.title)}</div><span class="mono">${esc((k.counterparty || '').toLowerCase())}</span></td>${showA ? `<td>${a ? `<a href="#a-${a.id}">${esc(fullName(a))}</a>` : ''}</td>` : ''}<td>${esc(({ agency: 'Agency', nil: 'NIL', marketing: 'Marketing', endorsement: 'Endorsement' })[k.kind] || cap(k.kind))}</td><td>${st(KSTAT[k.status] || 'var(--grey)', cap(k.status))}</td>
     <td class="mono" style="color:${k.status === 'signed' && end != null && end >= 0 && end <= 45 ? 'var(--amber)' : 'inherit'}">${k.start_date ? fmt(offset(k.start_date)).toLowerCase() : ''}${k.end_date ? ' → ' + fmt(end).toLowerCase() : ''}</td>
@@ -717,13 +717,13 @@ function vContent() {
   </div>
   ${panel('Media library', '<span class="mono">uploads from staff and partners</span>', mediaGrid(MEDIA, true), 'mt')}`;
 }
-const QSTAT = { draft: 'var(--grey)', ready: 'var(--ink)', scheduled: 'var(--amber)', posted: 'var(--lime)' };
+const QSTAT = { draft: 'var(--grey)', ready: 'var(--ink)', scheduled: 'var(--amber)', posted: 'var(--neon)' };
 const queueTable = (list, showA) => list.length ? `<div class="scroll"><table><thead><tr><th>post</th>${showA ? '<th>athlete</th>' : ''}<th>where</th><th>when</th><th>status</th><th></th></tr></thead><tbody>${list.map(q => { const a = byId(q.athlete_id); return `<tr><td>${esc((q.caption || '').slice(0, 80))}${q.media_ids?.length ? ' <span class="mono">· ' + pl(q.media_ids.length, 'file') + '</span>' : ''}</td>${showA ? `<td>${a ? `<a href="#a-${a.id}">${esc(fullName(a))}</a>` : ''}</td>` : ''}<td class="mono">${esc((q.platforms || []).join(', '))}</td><td class="mono">${q.scheduled_for ? stamp(q.scheduled_for) : '–'}</td><td>${st(QSTAT[q.status] || 'var(--grey)', cap(q.status))}</td><td><span class="qacts">${q.status !== 'posted' ? `<button class="btn sm" type="button" data-posted="${q.id}">Mark posted</button>` : ''}<button class="btn sm del" type="button" data-delq="${q.id}" aria-label="Delete this post">Delete</button></span></td></tr>`; }).join('')}</tbody></table></div>` : empty('Nothing queued. Start a post from an athlete\'s page or New post.');
 function mediaGrid(list, showA) {
   if (!list.length) return empty('No media yet. Upload photos or video from an athlete\'s page.');
   return `<div class="mgrid">${list.map(m => { const a = byId(m.athlete_id), img = /^image\//.test(m.mime_type || ''), drv = isDrivePath(m.file_path); return `<figure class="mtile"><div class="mthumb" data-thumb="${esc(m.file_path)}" data-img="${img && !drv ? 1 : 0}">${drv ? `<img loading="lazy" alt="" referrerpolicy="no-referrer" src="${esc(driveThumb(drivePathId(m.file_path)))}" onerror="this.remove()"><span class="mono mdrive">google drive${img ? '' : ' · ' + esc((m.mime_type || 'file').split('/')[1] || 'file')}</span>` : img ? '' : `<span class="mono">${esc((m.mime_type || 'file').split('/')[1] || 'file')}</span>`}</div>
     <figcaption><b>${esc(m.caption || m.file_name || 'Upload')}</b><span class="mono">${showA && a ? esc(fullName(a).toLowerCase()) + ' · ' : ''}${esc(pname(m.uploaded_by).toLowerCase())} · ${stamp(m.created_at)}</span>
-    <span class="mact">${st(m.status === 'new' ? 'var(--amber)' : m.status === 'approved' ? 'var(--lime)' : m.status === 'rejected' ? 'var(--red)' : 'var(--ink)', cap(m.status))}${m.status === 'new' && isStaff() ? `<button class="btn sm" type="button" data-mstat="approved" data-mid="${m.id}">Approve</button><button class="btn sm" type="button" data-mstat="rejected" data-mid="${m.id}">Reject</button>` : ''}<button class="btn sm" type="button" data-file="${esc(m.file_path)}">Open</button></span></figcaption></figure>`; }).join('')}</div>`;
+    <span class="mact">${st(m.status === 'new' ? 'var(--amber)' : m.status === 'approved' ? 'var(--neon)' : m.status === 'rejected' ? 'var(--red)' : 'var(--ink)', cap(m.status))}${m.status === 'new' && isStaff() ? `<button class="btn sm" type="button" data-mstat="approved" data-mid="${m.id}">Approve</button><button class="btn sm" type="button" data-mstat="rejected" data-mid="${m.id}">Reject</button>` : ''}<button class="btn sm" type="button" data-file="${esc(m.file_path)}">Open</button></span></figcaption></figure>`; }).join('')}</div>`;
 }
 async function loadThumbs() {
   const els = [...document.querySelectorAll('[data-thumb][data-img="1"]')]; if (!els.length) return;
@@ -806,7 +806,7 @@ function journey(a) {
     nodes.push(n(off ? 'done' : 'now', 'prospect', a.school || 'High school', a.cls ? 'class of ' + a.cls : '', 'var(--grey)'));
     nodes.push(n(top ? 'done' : off ? 'now' : 'next', 'offers', pl(off, 'offer'), a.schools.filter(x => x.s === 'offer').map(x => x.n).slice(0, 2).join(', ').toLowerCase(), 'var(--ink)'));
     a.schools.filter(x => isVisit(x.s)).slice(0, 2).forEach(x => nodes.push(n(x.d != null && x.d >= 0 ? 'next' : 'done', 'visit', x.n, x.d != null ? fmt(x.d).toLowerCase() : '', 'var(--amber)')));
-    nodes.push(n(top ? 'now' : 'next', 'commit', top ? top.n : 'Undecided', top ? 'committed' : '', top ? 'var(--lime)' : 'ring'));
+    nodes.push(n(top ? 'now' : 'next', 'commit', top ? top.n : 'Undecided', top ? 'committed' : '', top ? 'var(--neon)' : 'ring'));
   }
   return `<div class="flow">${nodes.map((x, i) => (i ? `<span class="wire${/node next/.test(x) ? ' dash' : ''}"></span>` : '') + x).join('')}</div>`;
 }
@@ -1002,7 +1002,7 @@ const navOk = k => (k !== 'contracts' || canMoney()) && (k !== 'answers' || isAd
 const ROUTES = NAV.flatMap(g => g[1].map(x => x[0]));
 const BOT = (sz = 24, cls = '') => `<svg class="bot ${cls}" width="${sz}" height="${sz}" viewBox="0 0 48 48" aria-hidden="true"><line x1="24" y1="5" x2="24" y2="12" stroke="#c8ff3d" stroke-width="2.4" stroke-linecap="round"/><circle cx="24" cy="4.5" r="3" fill="#c8ff3d"/><path d="M4 27C8 13.5 40 13.5 44 27C40 40.5 8 40.5 4 27Z" fill="#c8ff3d"/><path d="M17.5 18.6H30.5M20 16.8V20.4M23 16.6V20.6M26 16.6V20.6M29 16.8V20.4" stroke="#0b0b0c" stroke-width="1.8" stroke-linecap="round"/><rect x="12" y="23" width="24" height="9" rx="4.5" fill="#0b0b0c"/><circle class="eye" cx="18.5" cy="27.5" r="2.3" fill="#c8ff3d"/><circle class="eye" cx="29.5" cy="27.5" r="2.3" fill="#c8ff3d"/><path d="M21 35.2H27" stroke="#0b0b0c" stroke-width="1.8" stroke-linecap="round"/></svg>`;
 const audBtn = (q, label = 'Ask Audible') => `<button class="btn audbtn" type="button" data-askd="${esc(q)}">${BOT(18)}${esc(label)}</button>`;
-const MARK = '<svg width="26" height="26" viewBox="0 0 30 30" aria-hidden="true"><path d="M4 3h7v17h12l-3 7H4z" fill="#fff"/><path d="M15 3h11l-4 9h-7z" fill="#c8ff3d"/></svg>';
+const MARK = '<img class="lsa" src="icons/lsa-mark.png" alt="" width="54" height="20">';
 function shell() {
   const partner = me.role === 'partner';
   root.innerHTML = `<div class="app${partner ? ' solo' : ''}">
@@ -1171,11 +1171,11 @@ const athletePageUrl = () => location.origin + location.pathname.replace(/[^/]*$
 function portalPanel(a) {
   const ks = PCON.filter(k => k.athlete_id === a.id), inv = PINV.find(x => x.athlete_id === a.id), linked = PLOG.some(x => x.athlete_id === a.id);
   const qs = PQS.filter(x => x.athlete_id === a.id), open = qs.filter(x => x.status === 'open');
-  const status = linked ? st('var(--lime)', 'Signed up' + (inv ? ' · ' + inv.email : '')) : inv ? st('var(--amber)', 'Waiting for ' + inv.email + ' to sign up') : st('var(--grey)', 'No login yet');
+  const status = linked ? st('var(--neon)', 'Signed up' + (inv ? ' · ' + inv.email : '')) : inv ? st('var(--amber)', 'Waiting for ' + inv.email + ' to sign up') : st('var(--grey)', 'No login yet');
   const right = `<button class="btn sm" type="button" data-act="ap-preview">Preview</button><button class="btn sm" type="button" data-act="ap-invite">${inv || linked ? 'Login' : 'Add login email'}</button><button class="btn sm go" type="button" data-act="ap-upload">Upload contract</button>`;
   const table = ks.length ? `<div class="scroll"><table class="stacked"><thead><tr><th>contract</th><th>on their page</th><th>opened</th><th></th></tr></thead><tbody>${ks.map(k => `<tr>
     <td><div class="nm">${esc(k.title)}</div><span class="mono">added ${esc(stampDay(k.created_at))}</span></td>
-    <td>${k.published ? st('var(--lime)', 'Showing') : st('var(--grey)', 'Hidden')} <button class="btn sm" type="button" data-apshow="${k.id}">${k.published ? 'Hide' : 'Show it'}</button></td>
+    <td>${k.published ? st('var(--neon)', 'Showing') : st('var(--grey)', 'Hidden')} <button class="btn sm" type="button" data-apshow="${k.id}">${k.published ? 'Hide' : 'Show it'}</button></td>
     <td class="mono">${k.first_viewed_at ? esc(stampDay(k.first_viewed_at)) : 'not yet'}</td>
     <td><button class="btn sm" type="button" data-file="${esc(k.file_path)}">Open</button> <button class="btn sm del" type="button" data-aprm="${k.id}">Remove</button></td></tr>`).join('')}</tbody></table></div>` : empty('No contract on ' + esc(a.first) + '\'s page yet. Upload the PDF, then choose Show it when it\'s ready.');
   const qlist = qs.length ? `<div class="apq">${qs.slice(0, 12).map(x => `<div class="apqi"><div><b>"${esc(x.question)}"</b><span class="mono">${esc(stampDay(x.created_at))} · ${x.answered ? 'answered by Audible' : x.status === 'open' ? 'needs an agent' : 'handled'}</span></div>${x.status === 'open' ? `<button class="btn sm" type="button" data-apq="${x.id}">Mark answered</button>` : ''}</div>`).join('')}</div>` : '';
@@ -1236,7 +1236,7 @@ function vAnswers() {
     <p class="qans">${esc(x.answer)}</p>
     ${x.aliases?.length ? `<p class="mono qal">also matches: ${x.aliases.map(esc).join(' · ')}</p>` : ''}
     ${x.unsure && x.review_note ? `<p class="qwarn">${esc(x.review_note)}</p>` : ''}
-    <div class="qacts">${x.approved ? `${st('var(--lime)', 'Approved')} <button class="btn sm" type="button" data-qaun="${x.id}">Take back</button>` : `<button class="btn sm go" type="button" data-qaok="${x.id}">Approve</button>`}<button class="btn sm" type="button" data-qaed="${x.id}">Edit</button></div></article>`;
+    <div class="qacts">${x.approved ? `${st('var(--neon)', 'Approved')} <button class="btn sm" type="button" data-qaun="${x.id}">Take back</button>` : `<button class="btn sm go" type="button" data-qaok="${x.id}">Approve</button>`}<button class="btn sm" type="button" data-qaed="${x.id}">Edit</button></div></article>`;
   return `<div class="pagehead"><div><p class="kicker">what audible may say on an athlete's contract page</p><h1>Contract <em>answers.</em></h1><p class="sub">Audible answers an athlete only with an approved answer below, word for word. Every other question goes to an agent as a task. Nothing here is live until you approve it.</p></div><div class="acts"><button class="btn" type="button" data-act="qa-add">Add a question</button></div></div>
   <div class="kpis k4">${kpi('drafted', QA.length, 'from the LSA NIL agreement')}${kpi('approved', ap.length, ap.length ? 'Audible can use these' : 'none live yet', ap.length ? 'hot' : '')}${kpi('closer look', un.length, 'wording to check first', un.length ? 'bad' : '')}${kpi('sent to agents', open.length, 'athlete questions open', open.length ? 'bad' : '')}</div>
   <p class="sub" style="margin:0 0 14px">To try questions the way an athlete would, open an athlete's Contract vault tab and choose Preview. Tests there can use drafts and make no tasks.</p>
