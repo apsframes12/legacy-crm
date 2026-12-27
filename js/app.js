@@ -919,7 +919,7 @@ function audibleAnswer(raw) {
   return 'I couldn\'t match that to anything in Legacy ARM yet. Try <b>help</b> to see what I can answer, or name an athlete.';
 }
 function drawChat() {
-  $('chatlog').innerHTML = CHAT.map(m => `<div class="msg ${m.who}">${m.who === 'bot' ? m.html : esc(m.text)}</div>`).join('') || `<div class="msg bot hello">${BOT(40)}<span>I'm <b>Audible</b>, your play-caller. Ask about any athlete, school match, deal, prospect or what's due. Ask me anything in plain words. I answer from what's in Legacy ARM, and start with <b>log</b> to file a quick update.</span></div>`;
+  $('chatlog').innerHTML = CHAT.map(m => `<div class="msg ${m.who}">${m.who === 'bot' ? m.html : esc(m.text)}</div>`).join('') || `<div class="msg bot hello">${BOT(40)}<span>I'm <b>Audible</b>, your play-caller. Ask about any athlete, school match, deal, prospect or what's due. Ask me anything, or tell me what to add, like <b>add DJ's Syracuse visit on Jan 4</b> or <b>remind Harshit to send film Friday</b>. I answer from what's in Legacy ARM and can add visits, dates, notes, tasks and statuses.</span></div>`;
   $('chatlog').scrollTop = 1e6;
 }
 // Audible's AI answers come from the 'audible' server function (free Gemini).
@@ -941,7 +941,7 @@ const audPlain = h => String(h).replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').
 let audBusy = false;
 async function ask(text) {
   if (!text.trim() || audBusy) return;
-  const q = text.toLowerCase().trim(), local = /^(help|what can you do|\?)$/.test(q) || /^(log|note|update) /.test(q) || /[?&]demo/.test(location.search) || !navigator.onLine;
+  const q = text.toLowerCase().trim(), local = /^(help|what can you do|\?)$/.test(q) || /[?&]demo/.test(location.search) || !navigator.onLine;
   const history = CHAT.filter(m => !m.wait).slice(-8).map(m => ({ role: m.who === 'me' ? 'user' : 'model', text: m.who === 'me' ? m.text : (m.plain || audPlain(m.html)) }));
   CHAT.push({ who: 'me', text });
   if (local) { CHAT.push({ who: 'bot', html: audibleAnswer(text) }); drawChat(); return; }
@@ -949,8 +949,8 @@ async function ask(text) {
   CHAT.push(wait); drawChat(); audBusy = true;
   let reply = null;
   try {
-    const r = await sb.functions.invoke('audible', { body: { message: text.slice(0, 1500), history } });
-    if (!r.error && r.data?.reply) reply = r.data.reply;
+    const r = await sb.functions.invoke('audible', { body: { message: text.slice(0, 1500), history, current_athlete_id: current()?.id || null } });
+    if (!r.error && r.data?.reply) { reply = r.data.reply; if (r.data.actions?.length) refresh(); }
   } catch (e) { /* use the built-in answer */ }
   audBusy = false;
   CHAT.splice(CHAT.indexOf(wait), 1);
