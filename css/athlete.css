@@ -1,0 +1,87 @@
+/* Legacy · athlete contract page. Same look as Legacy ARM: midnight black, white, one lime accent. */
+:root{color-scheme:dark;
+  --bg:#0b0b0c;--raise:#141416;--raise2:#1a1a1d;--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.16);
+  --ink:#fff;--mute:rgba(255,255,255,.66);--dim:rgba(255,255,255,.42);
+  --lime:#c8ff3d;--lime2:rgba(200,255,61,.12);--amber:#ffc24b;--red:#ff5b4d;
+  --serif:"Instrument Serif",Georgia,serif;--sans:"Inter Tight","Helvetica Neue",Arial,sans-serif;--mono:"JetBrains Mono",ui-monospace,Menlo,monospace}
+*{box-sizing:border-box;min-width:0}
+html,body{min-height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+::selection{background:var(--lime);color:#0b0b0c}
+em{font-family:var(--serif);font-style:italic;font-weight:400;letter-spacing:-.01em}
+.mono{font-family:var(--mono);font-size:12px;color:var(--dim)}
+.loading{padding:90px 20px;text-align:center;font-family:var(--mono);font-size:13px;color:var(--dim)}
+
+.logo{display:flex;align-items:center;gap:10px;text-decoration:none}
+.logo b{font-weight:600;font-size:17px;letter-spacing:-.01em}
+
+/* sign in */
+.signin{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:28px 20px;
+  background:radial-gradient(900px 420px at 50% -10%,rgba(200,255,61,.10),transparent 70%)}
+.card{width:100%;max-width:400px}
+.card .logo{margin-bottom:44px}
+.card h1{font-size:44px;line-height:1.02;font-weight:500;letter-spacing:-.025em;margin:0 0 10px}
+.card .lede{color:var(--mute);margin:0 0 30px}
+.field{display:block;margin-bottom:14px}
+.field span{display:block;font-size:13px;color:var(--mute);margin-bottom:6px}
+.field input{width:100%;height:50px;padding:0 15px;border-radius:12px;border:1px solid var(--line2);background:var(--raise);outline:none;font-size:16px}
+.field input:focus{border-color:var(--lime)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:50px;padding:0 20px;border-radius:12px;border:0;background:var(--lime);color:#0b0b0c;font-weight:600;cursor:pointer;width:100%;font-size:16px}
+.btn:disabled{opacity:.55;cursor:default}
+.link{background:none;border:0;padding:0;color:var(--mute);text-decoration:underline;text-underline-offset:3px;cursor:pointer;font-size:14px}
+.link:hover{color:var(--ink)}
+.row{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:18px}
+.msg{min-height:22px;margin:4px 0 12px;font-size:14px;color:var(--red)}
+.msg.ok{color:var(--lime)}
+
+/* contract */
+.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;height:62px;padding:0 clamp(16px,4vw,40px);
+  background:rgba(11,11,12,.88);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.preview{background:var(--lime);color:#0b0b0c;font-size:13px;font-weight:500;text-align:center;padding:8px 14px}
+.wrap{max-width:1180px;margin:0 auto;padding:clamp(22px,4vw,44px) clamp(16px,4vw,40px) 60px;display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:32px;align-items:start}
+.head{grid-column:1/-1}
+.head h1{font-size:clamp(36px,6vw,54px);line-height:1;font-weight:500;letter-spacing:-.03em;margin:0 0 8px}
+.head p{margin:0;color:var(--mute)}
+.doc{border:1px solid var(--line);border-radius:18px;background:var(--raise);overflow:hidden}
+.dochead{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.dochead b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dl{flex:none;font-size:14px;color:var(--lime);text-decoration:none;border:1px solid rgba(200,255,61,.35);border-radius:999px;padding:6px 13px}
+.dl:hover{background:var(--lime2)}
+.pages{padding:16px;display:grid;gap:14px;background:#1f1f22}
+.pages canvas{display:block;width:100%;height:auto;border-radius:4px;background:#fff;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.pages iframe{width:100%;height:78vh;border:0;border-radius:4px;background:#fff}
+.pick{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.pick button{border:1px solid var(--line2);background:none;border-radius:999px;padding:7px 14px;cursor:pointer;color:var(--mute);font-size:14px}
+.pick button.on{border-color:var(--lime);color:var(--ink)}
+
+.ask{position:sticky;top:86px;border:1px solid var(--line);border-radius:18px;background:var(--raise);display:flex;flex-direction:column;max-height:calc(100vh - 110px)}
+.ask header{padding:18px 18px 4px}
+.ask h2{margin:0;font-size:24px;font-weight:500;letter-spacing:-.02em}
+.ask header p{margin:4px 0 0;color:var(--dim);font-size:14px}
+.thread{padding:12px 18px;overflow-y:auto;display:grid;gap:12px;align-content:start;flex:1}
+.q{justify-self:end;max-width:88%;background:var(--raise2);border:1px solid var(--line2);border-radius:16px 16px 4px 16px;padding:10px 14px}
+.a{max-width:94%;border-left:2px solid var(--lime);padding:2px 0 2px 14px}
+.a.hand{border-left-color:var(--amber)}
+.a .src{display:block;margin-top:6px;font-family:var(--mono);font-size:12px;color:var(--dim)}
+.a.wait{color:var(--dim)}
+.dots::after{content:"";animation:dots 1.2s infinite steps(4)}
+@keyframes dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
+.askform{display:flex;gap:8px;padding:14px;border-top:1px solid var(--line)}
+.askform input{flex:1;height:48px;padding:0 14px;border-radius:12px;border:1px solid var(--line2);background:var(--bg);outline:none;font-size:16px}
+.askform input:focus{border-color:var(--lime)}
+.askform .btn{width:auto;height:48px;padding:0 18px}
+.note{padding:0 18px 14px;margin:0;font-size:12px;color:var(--dim)}
+.empty{padding:60px 24px;text-align:center;color:var(--mute)}
+.empty h1{font-size:40px;font-weight:500;letter-spacing:-.025em;margin:0 0 10px;color:var(--ink)}
+
+@media (max-width:880px){
+  .wrap{grid-template-columns:1fr;gap:20px}
+  .ask{position:static;max-height:none;order:-1}
+  .head{order:-2}
+  .thread{max-height:46vh}
+  .thread:empty{display:none}
+  .pages{padding:10px;gap:10px}
+}

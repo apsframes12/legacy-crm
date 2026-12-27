@@ -51,6 +51,7 @@ let session = null, me = null;
 let PEOPLE = {}, A = [], SCHOOLS = [], TASKS = [], UPDATES = [], KEYDATES = [], ALERTS = [];
 let INTEL = [], PROSPECTS = [], CONTRACTS = [], QUEUE = [], MEDIA = [], PARTNERS = [];
 let BOOKS = [], BMEM = [], SHARES = [];
+let PCON = [], PINV = [], PLOG = [], PQS = [], QA = [], qaF = 'review';
 let vaultF = 'all', hlevel = 'all', tfilter = 'mine', ptab = 'overview', calMonth = 0, calTypes = null, rosterSort = 'priority';
 const canMoney = () => !!me && (me.role === 'admin' || me.can_view_finances);
 const canPrivate = () => !!me && (me.role === 'admin' || me.can_view_private);
@@ -99,9 +100,19 @@ async function load() {
   SHARES = await q(sb.from('athlete_shares').select('*')).catch(() => []);
   try { const td = iso(today()); DISMISS = (await q(sb.from('move_dismissals').select('athlete_id,move_key,kind,hide_until'))).filter(x => x.hide_until >= td); } catch (e) { DISMISS = []; console.warn('move_dismissals', e); }
   const contracts = canMoney() ? await q(sb.from('contracts').select('*').order('created_at', { ascending: false })) : [];
+  if (canMoney()) {
+    try {
+      [PCON, PINV, PLOG, PQS] = await Promise.all([
+        q(sb.from('portal_contracts').select('*').order('created_at', { ascending: false })),
+        q(sb.from('athlete_invites').select('*')),
+        q(sb.from('athlete_logins').select('*')),
+        q(sb.from('contract_questions').select('*').eq('is_test', false).order('created_at', { ascending: false }).limit(500))]);
+    } catch (e) { console.warn('athlete page', e); PCON = []; PINV = []; PLOG = []; PQS = []; }
+  } else { PCON = []; PINV = []; PLOG = []; PQS = []; }
+  QA = isAdmin() ? await q(sb.from('contract_qa').select('*').order('sort')).catch(() => []) : [];
   const dobs = canPrivate() ? await q(sb.from('athlete_private').select('athlete_id,date_of_birth')) : [];
   PEOPLE = {};
-  profiles.forEach(p => {
+  profiles.filter(p => p.role !== 'athlete').forEach(p => {
     const first = (p.full_name || p.email || '?').split(/\s+/)[0];
     const parts = (p.full_name || '').split(/\s+/).filter(Boolean);
     PEOPLE[p.id] = { ...p, name: first, ini: (parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : first.slice(0, 2)).toUpperCase() };
@@ -665,7 +676,7 @@ function athleteVault(a) {
   if (!canMoney()) return `<div class="lock">${lockIcon()}Contracts and deal amounts are hidden for your role.</div>` + panel('Deals & business', '', a.deals.length ? `<div class="scroll"><table><thead><tr><th>brand</th><th>type</th><th>stage</th><th>ends</th></tr></thead><tbody>${a.deals.map(d => `<tr><td><div class="nm">${esc(d.b)}</div></td><td>${esc(d.k)}</td><td>${st(dealCol(d.s), cap(d.s))}</td><td class="mono">${d.end == null ? '' : fmt(d.end).toLowerCase()}</td></tr>`).join('')}</tbody></table></div>` : empty('No deals yet.'), 'mt');
   const ks = CONTRACTS.filter(k => k.athlete_id === a.id), leg = ks.filter(LEGACYK), nil = ks.filter(k => !LEGACYK(k));
   const hasLegacy = leg.some(k => k.status === 'signed');
-  return `<div class="kpis k4 inner">${kpi('legacy agreement', hasLegacy ? 'Signed' : leg.length ? cap(leg[0].status) : 'None', hasLegacy ? (leg.find(k => k.status === 'signed').end_date ? 'ends ' + fmt(offset(leg.find(k => k.status === 'signed').end_date)).toLowerCase() : '') : 'add it to the vault', hasLegacy ? 'hot' : 'bad')}${kpi('NIL contracts', nil.length, nil.filter(k => k.status === 'signed').length + ' signed')}${kpi('NIL value signed', money0(nil.filter(k => k.status === 'signed').reduce((n, k) => n + (k.value_cents || 0) / 100, 0)), '')}${kpi('missing files', ks.filter(k => !k.file_path).length, ks.some(k => !k.file_path) ? 'upload the PDFs' : 'all on file', ks.some(k => !k.file_path) ? 'bad' : '')}</div>
+  return portalPanel(a) + `<div class="kpis k4 inner">${kpi('legacy agreement', hasLegacy ? 'Signed' : leg.length ? cap(leg[0].status) : 'None', hasLegacy ? (leg.find(k => k.status === 'signed').end_date ? 'ends ' + fmt(offset(leg.find(k => k.status === 'signed').end_date)).toLowerCase() : '') : 'add it to the vault', hasLegacy ? 'hot' : 'bad')}${kpi('NIL contracts', nil.length, nil.filter(k => k.status === 'signed').length + ' signed')}${kpi('NIL value signed', money0(nil.filter(k => k.status === 'signed').reduce((n, k) => n + (k.value_cents || 0) / 100, 0)), '')}${kpi('missing files', ks.filter(k => !k.file_path).length, ks.some(k => !k.file_path) ? 'upload the PDFs' : 'all on file', ks.some(k => !k.file_path) ? 'bad' : '')}</div>
   <div class="dash">
     ${panel('Agreements with Legacy', '<button class="btn sm go" type="button" data-act="add-legacy-a">Add agreement</button>', contractTable(leg, false), 's12')}
     ${panel('NIL and brand contracts', '<button class="btn sm" type="button" data-act="add-contract-a">Add contract</button>', contractTable(nil, false), 's12')}
@@ -760,7 +771,8 @@ function vCalendar() {
 
 function vTeam() {
   const isCR = p => p.role === 'pending' && p.signup_app === 'cutroom';
-  const crs = Object.values(PEOPLE).filter(isCR), people = Object.values(PEOPLE).filter(p => !isCR(p) || SHOWCR.has(p.id)), ad = isAdmin(), sample = A.some(a => a.sample);
+  const isAthSignup = p => p.role === 'pending' && p.signup_app === 'athlete';
+  const crs = Object.values(PEOPLE).filter(isCR), people = Object.values(PEOPLE).filter(p => (!isCR(p) || SHOWCR.has(p.id)) && !isAthSignup(p)), ad = isAdmin(), sample = A.some(a => a.sample);
   const pend = people.filter(p => p.role === 'pending' && !isCR(p));
   const roles = ['admin', 'agent', 'intern', 'partner', 'pending'];
   return `<div class="pagehead"><div><p class="kicker">${pl(people.length, 'person', 'people')} · new sign-ups wait here until an admin approves them</p><h1>The <em>team.</em></h1></div><div class="acts">${ad && sample ? '<button class="btn" type="button" data-act="clear-sample">Clear sample data</button>' : ''}</div></div>
@@ -985,7 +997,8 @@ function closeAudible() { $('audible').classList.remove('open'); document.body.c
 function openAudible(prefill) { $('audible').classList.add('open'); document.body.classList.add('audopen'); drawChat(); const i = $('chatin'); i.value = prefill || ''; i.focus(); }
 
 /* ---------------- shell + router ---------------- */
-const NAV = [['Overview', [['desk', 'Desk'], ['calendar', 'Calendar'], ['tasks', 'Tasks']]], ['Athletes', [['portal', 'Transfer portal'], ['athletes', 'Roster'], ['recruiting', 'Recruiting'], ['prospects', 'Prospects']]], ['Business', [['deals', 'Deals'], ['contracts', 'Contract vault'], ['content', 'Content']]], ['Admin', [['team', 'Team']]]];
+const NAV = [['Overview', [['desk', 'Desk'], ['calendar', 'Calendar'], ['tasks', 'Tasks']]], ['Athletes', [['portal', 'Transfer portal'], ['athletes', 'Roster'], ['recruiting', 'Recruiting'], ['prospects', 'Prospects']]], ['Business', [['deals', 'Deals'], ['contracts', 'Contract vault'], ['answers', 'Contract answers'], ['content', 'Content']]], ['Admin', [['team', 'Team']]]];
+const navOk = k => (k !== 'contracts' || canMoney()) && (k !== 'answers' || isAdmin());
 const ROUTES = NAV.flatMap(g => g[1].map(x => x[0]));
 const BOT = (sz = 24, cls = '') => `<svg class="bot ${cls}" width="${sz}" height="${sz}" viewBox="0 0 48 48" aria-hidden="true"><line x1="24" y1="5" x2="24" y2="12" stroke="#c8ff3d" stroke-width="2.4" stroke-linecap="round"/><circle cx="24" cy="4.5" r="3" fill="#c8ff3d"/><path d="M4 27C8 13.5 40 13.5 44 27C40 40.5 8 40.5 4 27Z" fill="#c8ff3d"/><path d="M17.5 18.6H30.5M20 16.8V20.4M23 16.6V20.6M26 16.6V20.6M29 16.8V20.4" stroke="#0b0b0c" stroke-width="1.8" stroke-linecap="round"/><rect x="12" y="23" width="24" height="9" rx="4.5" fill="#0b0b0c"/><circle class="eye" cx="18.5" cy="27.5" r="2.3" fill="#c8ff3d"/><circle class="eye" cx="29.5" cy="27.5" r="2.3" fill="#c8ff3d"/><path d="M21 35.2H27" stroke="#0b0b0c" stroke-width="1.8" stroke-linecap="round"/></svg>`;
 const audBtn = (q, label = 'Ask Audible') => `<button class="btn audbtn" type="button" data-askd="${esc(q)}">${BOT(18)}${esc(label)}</button>`;
@@ -1062,7 +1075,7 @@ function renderTabs(route, badge) {
   const tab = k => `<a href="#${k}" class="tab${route === k ? ' on' : ''}"${route === k ? ' aria-current="page"' : ''}>${tabIcon(k)}<span>${label[k]}</span>${badge[k] ? `<i>${badge[k]}</i>` : ''}</a>`;
   tb.innerHTML = tab('desk') + tab('portal') + `<button class="tab aud" type="button" data-tabaud aria-label="Ask Audible">${BOT(34)}</button>` + tab('athletes') +
     `<button class="tab${inMore ? ' on' : ''}" type="button" data-more aria-label="More pages">${tabIcon('more')}<span>More</span>${moreCount ? `<i>${moreCount}</i>` : ''}</button>`;
-  $('moreitems').innerHTML = NAV.map(([g, items]) => `<div class="msg"><span class="mono">${g.toLowerCase()}</span>${items.filter(([k]) => (k !== 'contracts' || canMoney()) && !main.includes(k)).map(([k, t]) => `<a href="#${k}" class="${k === route ? 'on' : ''}">${t}${badge[k] ? `<i>${badge[k]}</i>` : ''}</a>`).join('')}${g === 'Athletes' ? `<a href="${PF_URL}" class="ext">ProgramFit<i>↗</i></a>` : ''}${g === 'Business' ? `<a href="${STUDIO_URL}" class="ext">Legacy Studio<i>↗</i></a>` : ''}</div>`).join('');
+  $('moreitems').innerHTML = NAV.map(([g, items]) => `<div class="msg"><span class="mono">${g.toLowerCase()}</span>${items.filter(([k]) => navOk(k) && !main.includes(k)).map(([k, t]) => `<a href="#${k}" class="${k === route ? 'on' : ''}">${t}${badge[k] ? `<i>${badge[k]}</i>` : ''}</a>`).join('')}${g === 'Athletes' ? `<a href="${PF_URL}" class="ext">ProgramFit<i>↗</i></a>` : ''}${g === 'Business' ? `<a href="${STUDIO_URL}" class="ext">Legacy Studio<i>↗</i></a>` : ''}</div>`).join('');
 }
 let renderSeq = 0, lastAth = null;
 async function render() {
@@ -1073,11 +1086,11 @@ async function render() {
   const a = h.startsWith('a-') ? byId(h.slice(2)) : null;
   if (a && a.id !== lastAth) { ptab = 'overview'; lastAth = a.id; }
   const route = a ? (a.lvl === 'hs' ? 'recruiting' : a.lvl === 'pro' ? 'athletes' : 'portal') : (ROUTES.includes(h) ? h : h === 'headshots' ? 'athletes' : 'desk');
-  const badge = { portal: A.filter(x => x.lvl === 'college' && ['entered', 'visiting'].includes(x.portal?.stage)).length, tasks: TASKS.filter(t => t.who === me.id && !t.done).length, prospects: PROSPECTS.filter(p => p.next_step_on && !['signed', 'passed'].includes(p.stage) && offset(p.next_step_on) <= 0).length, content: MEDIA.filter(m => m.status === 'new').length, team: Object.values(PEOPLE).filter(p => p.role === 'pending').length };
-  $('nav').innerHTML = NAV.map(([g, items]) => `<div class="ng"><span class="mono">${g.toLowerCase()}</span>${items.filter(([k]) => k !== 'contracts' || canMoney()).map(([k, t]) => `<a href="#${k}" class="${k === route ? 'on' : ''}">${t}${badge[k] ? `<i>${badge[k]}</i>` : ''}</a>`).join('')}${g === 'Athletes' ? `<a href="${PF_URL}" class="ext">ProgramFit<i>↗</i></a>` : ''}${g === 'Business' ? `<a href="${STUDIO_URL}" class="ext">Legacy Studio<i>↗</i></a>` : ''}</div>`).join('');
+  const badge = { portal: A.filter(x => x.lvl === 'college' && ['entered', 'visiting'].includes(x.portal?.stage)).length, tasks: TASKS.filter(t => t.who === me.id && !t.done).length, prospects: PROSPECTS.filter(p => p.next_step_on && !['signed', 'passed'].includes(p.stage) && offset(p.next_step_on) <= 0).length, content: MEDIA.filter(m => m.status === 'new').length, team: Object.values(PEOPLE).filter(p => p.role === 'pending' && !['cutroom', 'athlete'].includes(p.signup_app)).length };
+  $('nav').innerHTML = NAV.map(([g, items]) => `<div class="ng"><span class="mono">${g.toLowerCase()}</span>${items.filter(([k]) => navOk(k)).map(([k, t]) => `<a href="#${k}" class="${k === route ? 'on' : ''}">${t}${badge[k] ? `<i>${badge[k]}</i>` : ''}</a>`).join('')}${g === 'Athletes' ? `<a href="${PF_URL}" class="ext">ProgramFit<i>↗</i></a>` : ''}${g === 'Business' ? `<a href="${STUDIO_URL}" class="ext">Legacy Studio<i>↗</i></a>` : ''}</div>`).join('');
   renderTabs(route, badge);
   const seq = ++renderSeq;
-  const html = a ? await vAthlete(a) : h === 'headshots' ? vHeadshots() : ({ desk: vDesk, portal: vPortal, athletes: vAthletes, recruiting: vRecruiting, prospects: vProspects, deals: vDeals, contracts: vContracts, content: vContent, tasks: vTasks, calendar: vCalendar, team: vTeam })[route]();
+  const html = a ? await vAthlete(a) : h === 'headshots' ? vHeadshots() : ({ desk: vDesk, portal: vPortal, athletes: vAthletes, recruiting: vRecruiting, prospects: vProspects, deals: vDeals, contracts: vContracts, answers: vAnswers, content: vContent, tasks: vTasks, calendar: vCalendar, team: vTeam })[route]();
   if (seq === renderSeq) { $('view').innerHTML = html; loadThumbs(); loadAvatars(); if (h === 'headshots' && HSGO) { const g = byId(HSGO); HSGO = null; if (g) findHeadshot(g).then(() => paintHS(g)); } }
 }
 const current = () => { const h = location.hash.slice(1); return h.startsWith('a-') ? byId(h.slice(2)) : null; };
@@ -1152,8 +1165,106 @@ function confirmDelete(title, info, label, doIt) {
 }
 const delBtn = (label, title, info, tick, doIt) => ({ label, run: () => confirmDelete(title, info, tick, doIt) });
 
+
+/* ---------------- athlete contract page (athletes see only their contract and a question box) ---------------- */
+const athletePageUrl = () => location.origin + location.pathname.replace(/[^/]*$/, '') + 'athlete/';
+function portalPanel(a) {
+  const ks = PCON.filter(k => k.athlete_id === a.id), inv = PINV.find(x => x.athlete_id === a.id), linked = PLOG.some(x => x.athlete_id === a.id);
+  const qs = PQS.filter(x => x.athlete_id === a.id), open = qs.filter(x => x.status === 'open');
+  const status = linked ? st('var(--lime)', 'Signed up' + (inv ? ' · ' + inv.email : '')) : inv ? st('var(--amber)', 'Waiting for ' + inv.email + ' to sign up') : st('var(--grey)', 'No login yet');
+  const right = `<button class="btn sm" type="button" data-act="ap-preview">Preview</button><button class="btn sm" type="button" data-act="ap-invite">${inv || linked ? 'Login' : 'Add login email'}</button><button class="btn sm go" type="button" data-act="ap-upload">Upload contract</button>`;
+  const table = ks.length ? `<div class="scroll"><table class="stacked"><thead><tr><th>contract</th><th>on their page</th><th>opened</th><th></th></tr></thead><tbody>${ks.map(k => `<tr>
+    <td><div class="nm">${esc(k.title)}</div><span class="mono">added ${esc(stampDay(k.created_at))}</span></td>
+    <td>${k.published ? st('var(--lime)', 'Showing') : st('var(--grey)', 'Hidden')} <button class="btn sm" type="button" data-apshow="${k.id}">${k.published ? 'Hide' : 'Show it'}</button></td>
+    <td class="mono">${k.first_viewed_at ? esc(stampDay(k.first_viewed_at)) : 'not yet'}</td>
+    <td><button class="btn sm" type="button" data-file="${esc(k.file_path)}">Open</button> <button class="btn sm del" type="button" data-aprm="${k.id}">Remove</button></td></tr>`).join('')}</tbody></table></div>` : empty('No contract on ' + esc(a.first) + '\'s page yet. Upload the PDF, then choose Show it when it\'s ready.');
+  const qlist = qs.length ? `<div class="apq">${qs.slice(0, 12).map(x => `<div class="apqi"><div><b>"${esc(x.question)}"</b><span class="mono">${esc(stampDay(x.created_at))} · ${x.answered ? 'answered by Audible' : x.status === 'open' ? 'needs an agent' : 'handled'}</span></div>${x.status === 'open' ? `<button class="btn sm" type="button" data-apq="${x.id}">Mark answered</button>` : ''}</div>`).join('')}</div>` : '';
+  return panel('Athlete contract page' + (open.length ? ` <i class="cnt">${open.length}</i>` : ''), right,
+    `<div class="apline">${status}<span class="mono">${esc(athletePageUrl())}</span></div>${table}${qs.length ? `<h3 class="aph">Their questions${open.length ? ' · ' + open.length + ' need an agent' : ''}</h3>${qlist}` : ''}`, 's12 mt');
+}
+const stampDay = t => { const d = new Date(t); return MON[d.getMonth()] + ' ' + d.getDate(); };
+function inviteForm(a) {
+  const inv = PINV.find(x => x.athlete_id === a.id), linked = PLOG.some(x => x.athlete_id === a.id);
+  openForm('Login for ' + fullName(a), [
+    { id: 'info', type: 'note', wide: true, value: 'Add the email ' + a.first + ' will use. Nothing is sent from here. Send them the athlete page link yourself: ' + athletePageUrl() + ' . They create their own password there, it works the same on every device, and their login only ever sees their own contract.' },
+    { id: 'email', label: 'Email', type: 'email', value: inv?.email || '', req: true, wide: true }
+  ], async v => {
+    const email = v.email.toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('That email doesn\'t look right.');
+    const r = inv ? await sb.from('athlete_invites').update({ email, ...(email !== inv.email ? { claimed_by: null, claimed_at: null } : {}) }).eq('id', inv.id)
+      : await sb.from('athlete_invites').insert({ athlete_id: a.id, email });
+    if (r.error) throw new Error(/duplicate|unique/i.test(r.error.message) ? 'That email is already used for another athlete.' : r.error.message);
+    await refresh('Saved. ' + a.first + ' can sign up at the athlete page with ' + email + '.');
+  }, inv ? 'Save' : 'Add email', inv || linked ? delBtn('Remove access', 'Remove ' + a.first + '\'s login?', a.first + ' won\'t be able to see their contract page anymore. Their contract stays in Legacy ARM.', 'Yes, remove their access', async () => {
+    throwIf(await sb.from('athlete_logins').delete().eq('athlete_id', a.id));
+    if (inv) throwIf(await sb.from('athlete_invites').delete().eq('id', inv.id));
+    await refresh('Access removed');
+  }) : null);
+}
+async function portalUpload(a) {
+  const file = await pickFile('.pdf,application/pdf'); if (!file) return;
+  if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) { toast('Use a PDF.'); return; }
+  openForm('Contract for ' + a.first + '\'s page', [
+    { id: 'info', type: 'note', wide: true, value: file.name + '. It stays hidden from ' + a.first + ' until you choose Show it.' },
+    { id: 'title', label: 'Title they see', value: 'NIL Management Agreement', req: true, wide: true },
+    { id: 'show', label: 'Show it on ' + a.first + '\'s page now', type: 'checkbox', value: false }
+  ], async v => {
+    const path = 'portal/' + a.id + '/' + Date.now() + '-' + safeName(file.name);
+    throwIf(await sb.storage.from('athlete-files').upload(path, file, { contentType: 'application/pdf' }));
+    throwIf(await sb.from('portal_contracts').insert({ athlete_id: a.id, title: v.title, file_path: path, published: !!v.show }));
+    await refresh(v.show ? 'Contract is on ' + a.first + '\'s page' : 'Uploaded and hidden. Choose Show it when it\'s ready.');
+  }, 'Upload');
+}
+function portalRemove(id) {
+  const k = PCON.find(x => x.id === id); if (!k) return;
+  confirmDelete('Remove this contract from their page?', '"' + k.title + '" comes off the athlete\'s page and the file is deleted. The contract vault isn\'t touched.', 'Yes, remove it', async () => {
+    await sb.storage.from('athlete-files').remove([k.file_path]);
+    throwIf(await sb.from('portal_contracts').delete().eq('id', id));
+    await refresh('Removed');
+  });
+}
+
+/* Contract answers: the only things Audible may say on athletes' contract pages */
+function vAnswers() {
+  if (!isAdmin()) return `<div class="lock">${lockIcon()}Only an admin can see contract answers.</div>`;
+  const ap = QA.filter(x => x.approved), un = QA.filter(x => x.unsure && !x.approved), open = PQS.filter(x => x.status === 'open');
+  const F = [['review', 'To review'], ['unsure', 'Marked for a closer look'], ['approved', 'Approved'], ['all', 'All']];
+  const list = QA.filter(x => qaF === 'all' || (qaF === 'approved' ? x.approved : qaF === 'unsure' ? x.unsure && !x.approved : !x.approved));
+  const topics = [...new Set(list.map(x => x.topic || 'Other'))];
+  const card = x => `<article class="qa${x.approved ? ' ok' : ''}${x.unsure && !x.approved ? ' warn' : ''}">
+    <div class="qh"><b>${esc(x.question)}</b><span class="mono">${esc(x.section)}</span></div>
+    <p class="qans">${esc(x.answer)}</p>
+    ${x.aliases?.length ? `<p class="mono qal">also matches: ${x.aliases.map(esc).join(' · ')}</p>` : ''}
+    ${x.unsure && x.review_note ? `<p class="qwarn">${esc(x.review_note)}</p>` : ''}
+    <div class="qacts">${x.approved ? `${st('var(--lime)', 'Approved')} <button class="btn sm" type="button" data-qaun="${x.id}">Take back</button>` : `<button class="btn sm go" type="button" data-qaok="${x.id}">Approve</button>`}<button class="btn sm" type="button" data-qaed="${x.id}">Edit</button></div></article>`;
+  return `<div class="pagehead"><div><p class="kicker">what audible may say on an athlete's contract page</p><h1>Contract <em>answers.</em></h1><p class="sub">Audible answers an athlete only with an approved answer below, word for word. Every other question goes to an agent as a task. Nothing here is live until you approve it.</p></div><div class="acts"><button class="btn" type="button" data-act="qa-add">Add a question</button></div></div>
+  <div class="kpis k4">${kpi('drafted', QA.length, 'from the LSA NIL agreement')}${kpi('approved', ap.length, ap.length ? 'Audible can use these' : 'none live yet', ap.length ? 'hot' : '')}${kpi('closer look', un.length, 'wording to check first', un.length ? 'bad' : '')}${kpi('sent to agents', open.length, 'athlete questions open', open.length ? 'bad' : '')}</div>
+  <p class="sub" style="margin:0 0 14px">To try questions the way an athlete would, open an athlete's Contract vault tab and choose Preview. Tests there can use drafts and make no tasks.</p>
+  <div class="chips">${F.map(([k, t]) => `<button class="chip${qaF === k ? ' on' : ''}" data-qaf="${k}" type="button">${t}</button>`).join('')}</div>
+  ${list.length ? topics.map(tp => `<h3 class="aph">${esc(tp)}</h3><div class="qagrid">${list.filter(x => (x.topic || 'Other') === tp).map(card).join('')}</div>`).join('') : empty(qaF === 'review' ? 'Nothing left to review.' : 'Nothing here.')}`;
+}
+function qaForm(x) {
+  openForm(x ? 'Edit answer' : 'Add a question', [
+    { id: 'info', type: 'note', wide: true, value: 'Keep the answer to the contract\'s own words and name the section. Audible shows it exactly as written.' },
+    { id: 'topic', label: 'Topic', value: x?.topic || '', list: [...new Set(QA.map(y => y.topic).filter(Boolean))] },
+    { id: 'section', label: 'Section', value: x?.section || '', req: true },
+    { id: 'question', label: 'Question', value: x?.question || '', req: true, wide: true },
+    { id: 'aliases', label: 'Other ways athletes might ask it (one per line)', type: 'textarea', value: (x?.aliases || []).join('\n') },
+    { id: 'answer', label: 'Answer', type: 'textarea', value: x?.answer || '', req: true },
+    { id: 'approved', label: 'Approved for athletes', type: 'checkbox', value: !!x?.approved }
+  ], async v => {
+    const row = { topic: v.topic || null, section: v.section, question: v.question, answer: v.answer, aliases: v.aliases.split('\n').map(t => t.trim()).filter(Boolean), approved: v.approved, ...(v.approved ? { unsure: false } : {}) };
+    throwIf(x ? await sb.from('contract_qa').update(row).eq('id', x.id) : await sb.from('contract_qa').insert({ ...row, qa_set: 'lsa_nil_v1', sort: (QA.reduce((n, y) => Math.max(n, y.sort || 0), 0) + 10) }));
+    await refresh(v.approved ? 'Saved and approved' : 'Saved as a draft');
+  }, 'Save', x ? delBtn('Delete', 'Delete this question?', 'Audible will stop using it.', 'Yes, delete it', async () => { throwIf(await sb.from('contract_qa').delete().eq('id', x.id)); await refresh('Deleted'); }) : null);
+}
+
 /* ---------------- actions ---------------- */
 const ACTIONS = {
+  'ap-invite': () => { const a = current(); if (a) inviteForm(a); },
+  'ap-upload': () => { const a = current(); if (a) portalUpload(a); },
+  'ap-preview': () => { const a = current(); if (a) window.open('athlete/?preview=' + a.id, '_blank', 'noopener'); },
+  'qa-add': () => qaForm(null),
   'quick': () => openLog(''),
   'add-athlete': () => athleteForm(null),
   'edit-athlete': () => athleteForm(current()),
@@ -1610,6 +1721,13 @@ function bindView(view) {
     if ((el = g('[data-file]'))) { openFile(el.dataset.file); return; }
     if ((el = g('[data-kupload]'))) { uploadContract(el.dataset.kupload); return; }
     if ((el = g('[data-vf]'))) { vaultF = el.dataset.vf; render(); return; }
+    if ((el = g('[data-apshow]'))) { const k = PCON.find(x => x.id === el.dataset.apshow); if (k) { el.disabled = true; run(sb.from('portal_contracts').update({ published: !k.published }).eq('id', k.id), k.published ? 'Hidden from the athlete' : 'Showing on the athlete\'s page'); } return; }
+    if ((el = g('[data-aprm]'))) { portalRemove(el.dataset.aprm); return; }
+    if ((el = g('[data-apq]'))) { const x = PQS.find(y => y.id === el.dataset.apq); if (x) { el.disabled = true; try { if (x.task_id) throwIf(await sb.from('tasks').update({ stage: 'done' }).eq('id', x.task_id)); await run(sb.from('contract_questions').update({ status: 'done', closed_at: new Date().toISOString(), closed_by: me.id }).eq('id', x.id), 'Marked answered'); } catch (er) { fail(er); } } return; }
+    if ((el = g('[data-qaf]'))) { qaF = el.dataset.qaf; render(); return; }
+    if ((el = g('[data-qaok]'))) { el.disabled = true; run(sb.from('contract_qa').update({ approved: true }).eq('id', el.dataset.qaok), 'Approved. Audible can use this answer now.'); return; }
+    if ((el = g('[data-qaun]'))) { el.disabled = true; run(sb.from('contract_qa').update({ approved: false }).eq('id', el.dataset.qaun), 'Taken back. Audible won\'t use it.'); return; }
+    if ((el = g('[data-qaed]'))) { qaForm(QA.find(x => x.id === el.dataset.qaed)); return; }
     if ((el = g('[data-dealk]'))) { const a = current(), d = a?.deals.find(x => x.id === el.dataset.dealk); if (a && d) contractForm(a.id, { title: d.b + ' NIL agreement', deal: d.id, party: d.b, kind: 'nil' }); return; }
     if ((el = g('[data-delstat]'))) { openForm('Delete this season?', [{ id: 'ok', label: 'Yes, delete these numbers', type: 'checkbox', wide: true }], async v => { if (!v.ok) throw new Error('Tick the box to confirm.'); throwIf(await sb.from('athlete_stats').delete().eq('id', el.dataset.delstat)); await refresh('Deleted'); }, 'Delete'); return; }
     if ((el = g('[data-mstat]'))) { run(sb.from('media').update({ status: el.dataset.mstat }).eq('id', el.dataset.mid), el.dataset.mstat === 'approved' ? 'Approved' : 'Rejected'); return; }
@@ -1854,6 +1972,7 @@ async function start(s) {
   try {
     await load();
     if (!me) { loginView('in', 'Your account is signed in but has no team profile yet. Ask Mr. Malloy to check the Team page.'); return; }
+    if (me.role === 'athlete') { location.replace('athlete/'); return; }
     if (me.role === 'pending') { pendingView(); return; }
     if (!isStaff() && me.role !== 'partner') { loginView('in', 'Your account doesn\'t have access yet.'); return; }
     shell(); render(); startLive();
