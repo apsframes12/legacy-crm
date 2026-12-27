@@ -49,7 +49,7 @@ const dealCol = s => s === 'active' || s === 'signed' ? 'var(--lime)' : s === 'c
 let session = null, me = null;
 let PEOPLE = {}, A = [], SCHOOLS = [], TASKS = [], UPDATES = [], KEYDATES = [], ALERTS = [];
 let INTEL = [], PROSPECTS = [], CONTRACTS = [], QUEUE = [], MEDIA = [], PARTNERS = [];
-let vaultF = 'all', hlevel = 'all', tfilter = 'mine', ptab = 'overview', calMonth = 0, calTypes = null, rosterSort = 'last';
+let vaultF = 'all', hlevel = 'all', tfilter = 'mine', ptab = 'overview', calMonth = 0, calTypes = null, rosterSort = 'priority';
 const canMoney = () => !!me && (me.role === 'admin' || me.can_view_finances);
 const canPrivate = () => !!me && (me.role === 'admin' || me.can_view_private);
 const isAdmin = () => !!me && me.role === 'admin';
@@ -113,7 +113,7 @@ async function load() {
     });
     const dob = dobs.find(d => d.athlete_id === a.id)?.date_of_birth || null;
     return {
-      id: a.id, first: a.first_name, last: a.last_name, pos: a.position || '', raw: a,
+      id: a.id, first: a.first_name, last: a.last_name, pos: a.position || '', raw: a, rstat: a.roster_status || null, prio: a.priority ?? null,
       lvl: a.level === 'high_school' ? 'hs' : a.level, school: sName(a.current_school_id), schoolId: a.current_school_id, elig: a.eligibility_left, cls: a.grad_year,
       ht: ht(a.height_inches), wt: a.weight_lbs, num: a.jersey_number || '', home: a.hometown || '',
       contact: a.last_contacted_at ? -Math.floor((now - new Date(a.last_contacted_at)) / 864e5) : null, every: a.contact_every_days || 14,
@@ -517,12 +517,34 @@ function vPortal() {
   </tbody></table></div>`, 'mt')}`;
 }
 
+// Roster status (Avy's list) and the team's shared priority order.
+const RSTAT = {
+  college: [['portal', 'Entered transfer portal', 'var(--lime)'], ['cruising', 'Cruising', 'var(--blue)'], ['developing', 'Developing', 'var(--amber)'], ['poor_fit', 'Poor fit school', 'var(--red)']],
+  hs: [['committed', 'Committed', 'var(--lime)'], ['recruiting', 'Recruiting', 'var(--blue)'], ['offered', 'Offered', 'var(--amber)']]
+};
+const byPrio = (x, y) => (x.prio ?? 1e6) - (y.prio ?? 1e6) || x.last.localeCompare(y.last);
+function rstatCell(a) {
+  const opts = RSTAT[a.lvl]; if (!opts) return '<span class="mono">–</span>';
+  const cur = opts.find(o => o[0] === a.rstat);
+  return `<label class="rstat rowctl" style="--sc:${cur ? cur[2] : 'var(--dim)'}"><i></i><select data-rstat="${a.id}" aria-label="Status for ${esc(fullName(a))}">${cur ? '' : '<option value="" selected>Set status</option>'}${opts.map(([k, t]) => `<option value="${k}"${k === a.rstat ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
+}
+async function moveRoster(id, dir) {
+  const shown = A.filter(a => hlevel === 'all' || a.lvl === hlevel).sort(byPrio), i = shown.findIndex(a => a.id === id), j = i + dir;
+  if (i < 0 || j < 0 || j >= shown.length) return;
+  const all = [...A].sort(byPrio), ai = all.indexOf(shown[i]), aj = all.indexOf(shown[j]);
+  [all[ai], all[aj]] = [all[aj], all[ai]];
+  const changed = all.map((a, k) => ({ a, n: k + 1 })).filter(x => x.a.prio !== x.n);
+  changed.forEach(x => { x.a.prio = x.n; });
+  rosterSort = 'priority'; render();
+  const rs = await Promise.all(changed.map(x => sb.from('athletes').update({ priority: x.n }).eq('id', x.a.id)));
+  const bad = rs.find(r => r.error); if (bad) { fail(bad.error); refresh(); }
+}
 function vAthletes() {
   const list = A.filter(a => hlevel === 'all' || a.lvl === hlevel);
   const chips = [['all', 'Everyone'], ['college', 'College'], ['hs', 'High school'], ['pro', 'Pro']].map(([k, t]) =>
     `<button class="chip${hlevel === k ? ' on' : ''}" data-lvl="${k}" type="button">${t}</button>`).join('');
-  const sorters = { last: (x, y) => x.last.localeCompare(y.last), social: (x, y) => (y.score?.score ?? -1) - (x.score?.score ?? -1), contact: (x, y) => (x.contact ?? -999) - (y.contact ?? -999), tasks: (x, y) => TASKS.filter(t => !t.done && t.a === y.id).length - TASKS.filter(t => !t.done && t.a === x.id).length };
-  list.sort(sorters[rosterSort] || sorters.last);
+  const sorters = { priority: byPrio, last: (x, y) => x.last.localeCompare(y.last), social: (x, y) => (y.score?.score ?? -1) - (x.score?.score ?? -1), contact: (x, y) => (x.contact ?? -999) - (y.contact ?? -999), tasks: (x, y) => TASKS.filter(t => !t.done && t.a === y.id).length - TASKS.filter(t => !t.done && t.a === x.id).length };
+  list.sort(sorters[rosterSort] || byPrio);
   const th = (k, t) => `<th><button class="sort${rosterSort === k ? ' on' : ''}" data-sort="${k}" type="button">${t}</button></th>`;
   const lv = l => A.filter(a => a.lvl === l).length;
   return `<div class="rosterpage"><div class="pagehead"><div><p class="kicker">${pl(A.length, 'athlete')} · ${lv('college')} college · ${lv('hs')} high school</p><h1>The <em>roster.</em></h1></div><div class="acts">${audBtn('Who needs a check-in?', 'Who needs a check-in?')}<a class="btn" href="#headshots">Headshots</a><button class="btn" type="button" data-act="add-athlete">Add athlete</button></div></div>
@@ -532,15 +554,14 @@ function vAthletes() {
     ${panel('Days since contact', '<span class="mono">longest first</span>', hbars(A.filter(a => a.contact != null).sort((x, y) => x.contact - y.contact).slice(0, 5).map(a => ({ label: fullName(a), href: '#a-' + a.id, value: -a.contact, color: quiet(a) ? 'var(--red)' : 'var(--ink)' }))), 's4')}
   </div>
   <div class="chips" style="margin-top:22px">${chips}</div>
-  ${list.length ? `<div class="panel"><div class="pb flush scroll"><table class="stacked"><thead><tr>${th('last', 'athlete')}<th>level</th><th>school</th><th>status</th>${th('social', 'social')}${th('contact', 'last contact')}${th('tasks', 'open tasks')}</tr></thead><tbody>
-  ${list.map(a => {
-    const top = a.schools.find(x => x.s === 'committed' || x.s === 'signed');
-    const offers = a.schools.filter(x => ['offer', 'official_visit', 'unofficial_visit'].includes(x.s)).length;
-    const status = a.lvl === 'college' ? stage(a.portal?.stage || 'considering') : top ? st('var(--lime)', 'Committed · ' + top.n) : a.lvl === 'hs' ? st('var(--ink)', pl(offers, 'offer')) : '';
+  ${list.length ? `<div class="panel"><div class="pb flush scroll"><table class="stacked roster"><thead><tr>${th('last', 'athlete')}<th>level</th><th>school</th><th>status</th>${th('social', 'social')}${th('contact', 'last contact')}${th('tasks', 'open tasks')}${th('priority', 'priority')}</tr></thead><tbody>
+  ${list.map((a, idx) => {
+    const status = rstatCell(a), up = rosterSort === 'priority' && idx > 0, down = rosterSort === 'priority' && idx < list.length - 1;
     return `<tr class="go" data-go="#a-${a.id}"><td><div class="who">${AV(a, 'sm')}<div><div class="nm">${esc(fullName(a))}</div><span class="mono">${esc(a.pos.toLowerCase())}${a.num ? ' · #' + esc(a.num) : ''}</span></div></div></td>
       <td>${a.lvl === 'hs' ? 'HS' + (a.cls ? ' · ' + a.cls : '') : a.lvl === 'pro' ? 'Pro' : 'College' + (a.elig != null ? ' · ' + yrs(a.elig) : '')}</td><td>${esc(a.school)}</td><td>${status}</td>
       <td>${a.score ? `<span class="score">${a.score.score}</span> <span class="mono">${kfmt(a.score.followers)}</span>` : '<span class="mono">–</span>'}</td>
-      <td style="color:${quiet(a) ? 'var(--red)' : 'inherit'}">${contactTxt(a)}</td><td class="mono">${TASKS.filter(t => !t.done && t.a === a.id).length}</td></tr>`;
+      <td style="color:${quiet(a) ? 'var(--red)' : 'inherit'}">${contactTxt(a)}</td><td class="mono">${TASKS.filter(t => !t.done && t.a === a.id).length}</td>
+      <td class="prio"><div class="rowctl arrows"><span class="mono">${rosterSort === 'priority' ? idx + 1 : ''}</span><button type="button" class="arw" data-rmove="${a.id}" data-dir="-1" aria-label="Move ${esc(fullName(a))} up"${up || rosterSort !== 'priority' ? '' : ' disabled'}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="arw" data-rmove="${a.id}" data-dir="1" aria-label="Move ${esc(fullName(a))} down"${down || rosterSort !== 'priority' ? '' : ' disabled'}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></td></tr>`;
   }).join('')}</tbody></table></div></div>` : empty('No athletes yet. Add your first one.')}</div>`;
 }
 
@@ -1540,6 +1561,8 @@ function bindView(view) {
     if ((el = g('[data-lvl]'))) { hlevel = el.dataset.lvl; render(); return; }
     if ((el = g('[data-tf]'))) { tfilter = el.dataset.tf; render(); return; }
     if ((el = g('[data-tab]'))) { ptab = el.dataset.tab; render(); return; }
+    if ((el = g('[data-rmove]'))) { moveRoster(el.dataset.rmove, +el.dataset.dir); return; }
+    if (g('.rowctl')) return;
     if ((el = g('[data-sort]'))) { rosterSort = el.dataset.sort; render(); return; }
     if ((el = g('[data-cal]'))) { calMonth = +el.dataset.cal === 0 ? 0 : calMonth + +el.dataset.cal; render(); return; }
     if ((el = g('[data-ctype]'))) { const t = el.dataset.ctype; calTypes.has(t) ? calTypes.delete(t) : calTypes.add(t); render(); return; }
@@ -1614,6 +1637,7 @@ function bindView(view) {
   view.addEventListener('submit', e => { if (e.target.id === 'audbar') { e.preventDefault(); const v = $('audq').value.trim(); openAudible(); if (v) ask(v); } });
   view.addEventListener('change', e => {
     const t = e.target;
+    if (t.dataset.rstat) { const a = byId(t.dataset.rstat); if (a) { a.rstat = t.value || null; const o = (RSTAT[a.lvl] || []).find(x => x[0] === a.rstat); const lab = t.closest('.rstat'); if (lab && o) { lab.style.setProperty('--sc', o[2]); t.querySelector('option[value=""]')?.remove(); } run(sb.from('athletes').update({ roster_status: a.rstat }).eq('id', a.id), fullName(a) + ': ' + (o ? o[1].toLowerCase() : 'status cleared')); } return; }
     if (t.dataset.tcol) { const v = t.value.toUpperCase(), s = SCHOOLS.find(x => x.id === t.dataset.tsch); if (s && isHex(v)) { s[t.dataset.tcol] = v; if (t.dataset.tcol === 'color_secondary' && !isHex(s.color_primary)) s.color_primary = '#2A2A2E'; run(sb.from('schools').update({ color_primary: s.color_primary, color_secondary: s.color_secondary || null }).eq('id', s.id), s.name + ' colors saved'); } return; }
     if (t.dataset.task) { const done = t.checked; run(sb.from('tasks').update({ stage: done ? 'done' : 'todo' }).eq('id', t.dataset.task), done ? 'Marked done' : 'Reopened'); }
     else if (t.id === 'move') movePortal(current(), t.value);
