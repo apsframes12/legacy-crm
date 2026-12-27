@@ -1177,9 +1177,9 @@ function portalPanel(a) {
     <td><div class="nm">${esc(k.title)}</div><span class="mono">added ${esc(stampDay(k.created_at))}</span></td>
     <td>${k.published ? st('var(--neon)', 'Showing') : st('var(--grey)', 'Hidden')} <button class="btn sm" type="button" data-apshow="${k.id}">${k.published ? 'Hide' : 'Show it'}</button></td>
     <td class="mono">${k.first_viewed_at ? esc(stampDay(k.first_viewed_at)) : 'not yet'}</td>
-    <td><button class="btn sm" type="button" data-file="${esc(k.file_path)}">Open</button> <button class="btn sm del" type="button" data-aprm="${k.id}">Remove</button></td></tr>`).join('')}</tbody></table></div>` : empty('No contract on ' + esc(a.first) + '\'s page yet. Upload the PDF, then choose Show it when it\'s ready.');
+    <td><button class="btn sm" type="button" data-file="${esc(k.file_path)}">Open</button> <button class="btn sm del" type="button" data-aprm="${k.id}">Remove</button></td></tr>`).join('')}</tbody></table></div>` : empty('No contract on ' + esc(a.first) + '\'s athlete page yet. Upload the PDF, then choose Show it when it\'s ready.');
   const qlist = qs.length ? `<div class="apq">${qs.slice(0, 12).map(x => `<div class="apqi"><div><b>"${esc(x.question)}"</b><span class="mono">${esc(stampDay(x.created_at))} · ${x.answered ? 'answered by Audible' : x.status === 'open' ? 'needs an agent' : 'handled'}</span></div>${x.status === 'open' ? `<button class="btn sm" type="button" data-apq="${x.id}">Mark answered</button>` : ''}</div>`).join('')}</div>` : '';
-  return panel('Athlete contract page' + (open.length ? ` <i class="cnt">${open.length}</i>` : ''), right,
+  return panel('Athlete page' + (open.length ? ` <i class="cnt">${open.length}</i>` : ''), right,
     `<div class="apline">${status}<span class="mono">${esc(athletePageUrl())}</span></div>${table}${qs.length ? `<h3 class="aph">Their questions${open.length ? ' · ' + open.length + ' need an agent' : ''}</h3>${qlist}` : ''}`, 's12 appanel');
 }
 const stampDay = t => { const d = new Date(t); return MON[d.getMonth()] + ' ' + d.getDate(); };
@@ -1204,7 +1204,7 @@ function inviteForm(a) {
 async function portalUpload(a) {
   const file = await pickFile('.pdf,application/pdf'); if (!file) return;
   if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) { toast('Use a PDF.'); return; }
-  openForm('Contract for ' + a.first + '\'s page', [
+  openForm('Contract for ' + a.first + '\'s athlete page', [
     { id: 'info', type: 'note', wide: true, value: file.name + '. It stays hidden from ' + a.first + ' until you choose Show it.' },
     { id: 'title', label: 'Title they see', value: 'NIL Management Agreement', req: true, wide: true },
     { id: 'show', label: 'Show it on ' + a.first + '\'s page now', type: 'checkbox', value: false }

@@ -1,5 +1,6 @@
-// Legacy · athlete contract page.
-// An athlete signs in with one email and password and sees two things: their contract and one question box.
+// Legacy · athlete home.
+// An athlete signs in with one email and password. Today the page has one section, their contract with its
+// question box; more sections (like athlete updates) slot in after it inside .wrap.
 // Nothing from Legacy ARM loads here. The database only lets an athlete login read its own published
 // contract files, so this page couldn't show anything else even if someone changed the code.
 // Staff can open ?preview=<athlete id> from ARM to see exactly what that athlete sees (questions there are tests).
@@ -22,8 +23,8 @@ let session = null, mode = 'athlete', name = '', contracts = [], cur = 0, chat =
 function signInView(kind = 'in', msg = '', ok = false) {
   root.innerHTML = `<main class="signin"><form class="card" id="auth" novalidate>
     ${LOGO}
-    <h1>${kind === 'up' ? 'Create your <em>account.</em>' : kind === 'reset' ? 'Reset your <em>password.</em>' : 'Your <em>contract.</em>'}</h1>
-    <p class="lede">${kind === 'up' ? 'Use the email your agent has for you.' : kind === 'reset' ? 'We\'ll email you a link.' : 'Sign in to read it and ask questions.'}</p>
+    <h1>${kind === 'up' ? 'Create your <em>account.</em>' : kind === 'reset' ? 'Reset your <em>password.</em>' : 'Athlete <em>home.</em>'}</h1>
+    <p class="lede">${kind === 'up' ? 'Use the email your agent has for you.' : kind === 'reset' ? 'We\'ll email you a link.' : 'Sign in to your Legacy Sports Advisors account.'}</p>
     ${kind === 'up' ? '<label class="field"><span>Full name</span><input id="f_name" autocomplete="name"></label>' : ''}
     <label class="field"><span>Email</span><input id="f_email" type="email" autocomplete="email" inputmode="email"></label>
     ${kind !== 'reset' ? `<label class="field"><span>Password</span><input id="f_pass" type="password" autocomplete="${kind === 'up' ? 'new-password' : 'current-password'}"></label>` : ''}
@@ -77,12 +78,12 @@ async function signOut() { if (DEMO) { session = null; signInView(); return; } a
 async function start(s) {
   session = s;
   if (!s) { signInView(); return; }
-  root.innerHTML = '<div class="loading">Loading your contract…</div>';
+  root.innerHTML = '<div class="loading">Loading…</div>';
   try {
     if (DEMO) { name = 'Test'; contracts = [{ id: 'demo', title: 'NIL Management Agreement', file_path: 'sample.pdf' }]; }
     else if (PREVIEW) {
       const { data: ok } = await sb.rpc('can_manage_portal', { p_athlete: PREVIEW });
-      if (ok !== true) { messageView('Not <em>available.</em>', 'You don\'t have access to this athlete\'s contract page.'); return; }
+      if (ok !== true) { messageView('Not <em>available.</em>', 'You don\'t have access to this athlete\'s page.'); return; }
       mode = 'preview';
       const a = (await sb.from('athletes').select('first_name,preferred_name').eq('id', PREVIEW).maybeSingle()).data;
       name = a ? (a.preferred_name || a.first_name) : '';
@@ -92,39 +93,40 @@ async function start(s) {
       if (error) throw error;
       if (!aid) {
         const me = (await sb.from('profiles').select('role').eq('id', s.user.id).maybeSingle()).data;
-        if (me && ['admin', 'agent', 'intern'].includes(me.role)) { messageView('For <em>athletes.</em>', 'This page is where athletes read their contract. To see what an athlete sees, open their profile in Legacy ARM and choose Preview.', '<a class="btn" href="../">Open Legacy ARM</a>'); return; }
-        messageView('Almost <em>there.</em>', 'We don\'t have a contract for ' + esc(s.user.email) + ' yet. Your agent will let you know when it\'s ready.');
+        if (me && ['admin', 'agent', 'intern'].includes(me.role)) { messageView('For <em>athletes.</em>', 'This page is for athletes. To see what an athlete sees, open their profile in Legacy ARM and choose Preview.', '<a class="btn" href="../">Open Legacy ARM</a>'); return; }
+        messageView('Almost <em>there.</em>', 'We don\'t have an athlete account for ' + esc(s.user.email) + ' yet. Check with your agent at Legacy.');
         return;
       }
       name = (await sb.rpc('my_athlete_name')).data || '';
       contracts = (await sb.from('portal_contracts').select('id,title,file_path,created_at').order('created_at', { ascending: false })).data || [];
     }
-    if (!contracts.length) { messageView('Almost <em>there.</em>', mode === 'preview' ? 'This athlete has no contract on their page yet. Upload one from their profile in Legacy ARM.' : 'Your contract isn\'t up yet. Your agent will let you know when it\'s ready.'); return; }
     cur = 0; chat = [];
     contractView();
-  } catch (e) { console.error(e); root.innerHTML = `<div class="loading">Something went wrong loading your contract. Refresh to try again.</div>`; }
+  } catch (e) { console.error(e); root.innerHTML = `<div class="loading">Something went wrong loading the page. Refresh to try again.</div>`; }
 }
 
-/* ---------------- the page: contract + one question box ---------------- */
+/* ---------------- athlete home: sections stack in .wrap; the contract is the first one ---------------- */
 function contractView() {
   const k = contracts[cur];
-  root.innerHTML = `${mode === 'preview' ? `<div class="preview">Preview of ${esc(name || 'the athlete')}'s page. ${k.published ? '' : 'This contract is hidden from them right now. '}Questions here are tests and can use draft answers.</div>` : ''}
+  root.innerHTML = `${mode === 'preview' ? `<div class="preview">Preview of ${esc(name || 'the athlete')}'s page. ${k && !k.published ? 'This contract is hidden from them right now. ' : ''}Questions here are tests and can use draft answers.</div>` : ''}
   <header class="top">${LOGO}<button class="link" type="button" id="so">Sign out</button></header>
   <main class="wrap">
-    <div class="head"><h1>${name ? 'Hi, <em>' + esc(name) + '.</em>' : 'Your <em>contract.</em>'}</h1><p>Here's your contract with Legacy Sports Advisors.</p></div>
-    <section class="doc" aria-label="Your contract">
+    <div class="head"><h1>${name ? 'Hi, <em>' + esc(name) + '.</em>' : 'Athlete <em>home.</em>'}</h1><p>Welcome to your Legacy Sports Advisors home.</p></div>
+    <h2 class="seclab">Contract</h2>
+    ${k ? `<section class="doc" aria-label="Contract">
       ${contracts.length > 1 ? `<div class="pick" style="padding:14px 18px 0">${contracts.map((c, i) => `<button type="button" data-c="${i}" class="${i === cur ? 'on' : ''}">${esc(c.title)}</button>`).join('')}</div>` : ''}
       <div class="dochead"><b>${esc(k.title)}</b><a class="dl" id="dl" href="#" rel="noopener">Download</a></div>
       <div class="pages" id="pages"><div class="loading">Opening the PDF…</div></div>
     </section>
-    <aside class="ask" aria-label="Ask about your contract">
-      <header><h2>Ask about <em>it.</em></h2><p>Answers come straight from your contract.</p></header>
+    <aside class="ask" aria-label="Ask about the contract">
+      <header><h2>Ask a <em>question.</em></h2><p>Answers come straight from the contract.</p></header>
       <div class="thread" id="thread" aria-live="polite"></div>
       <form class="askform" id="askf"><input id="askin" placeholder="Type a question" autocomplete="off" maxlength="500" aria-label="Your question"><button class="btn" type="submit">Ask</button></form>
       <p class="note">If it's about your own situation, one of our agents will reach out to you.</p>
-    </aside>
+    </aside>` : `<section class="doc" style="grid-column:1/-1"><div class="empty">${mode === 'preview' ? 'No contract on this athlete\'s page yet. Upload one from their profile in Legacy ARM.' : 'Nothing here yet. Your agent will let you know when your contract is ready.'}</div></section>`}
   </main>`;
   $('so').onclick = signOut;
+  if (!k) return;
   root.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { cur = +b.dataset.c; chat = []; contractView(); });
   $('askf').onsubmit = e => { e.preventDefault(); const v = $('askin').value.trim(); if (!v) return; $('askin').value = ''; ask(v); };
   drawChat();
@@ -134,8 +136,8 @@ function contractView() {
 function drawChat() {
   const t = $('thread'); if (!t) return;
   t.innerHTML = chat.map(m => m.q != null ? `<div class="q">${esc(m.q)}</div>`
-    : m.wait ? '<div class="a wait"><span class="dots">Checking your contract</span></div>'
-    : `<div class="a${m.hand ? ' hand' : ''}">${esc(m.text)}${m.src ? `<span class="src">From your contract · ${esc(m.src)}</span>` : ''}${m.test ? `<span class="src">test · ${esc(m.test)}</span>` : ''}</div>`).join('');
+    : m.wait ? '<div class="a wait"><span class="dots">Checking the contract</span></div>'
+    : `<div class="a${m.hand ? ' hand' : ''}">${esc(m.text)}${m.src ? `<span class="src">From the contract · ${esc(m.src)}</span>` : ''}${m.test ? `<span class="src">test · ${esc(m.test)}</span>` : ''}</div>`).join('');
   t.scrollTop = t.scrollHeight;
 }
 async function ask(q) {

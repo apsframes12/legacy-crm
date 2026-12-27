@@ -19,9 +19,9 @@ Legacy ARM (athlete relationship management) for Legacy Sports Advisors: transfe
 
 The first person to sign up became the admin. Everyone after starts as pending until an admin approves them on the Team page.
 
-## Athlete contract page
+## Athlete home
 
-`athlete/` is a separate page for athletes. An athlete signs in with one email and password and sees only their own contract PDF and an "Ask about it" box. Nothing from ARM loads there, and the database only lets an athlete login read its own published contract files (`supabase/migration-v5-athlete-contracts.sql`).
+`athlete/` is a separate home page for athletes. An athlete signs in with one email and password. Today it has one section, their contract PDF with a question box; more sections (like athlete updates) can be added after it. Nothing from ARM loads there, and the database only lets an athlete login read its own published contract files (`supabase/migration-v5-athlete-contracts.sql`).
 
 - From an athlete's Contract vault tab: add their login email, upload the PDF, choose Show it, and Preview what they see.
 - The question box (edge function `contract-help`) only ever shows an answer an admin approved on the Contract answers page, word for word. Anything else becomes a task for the agent who uploaded the contract.
