@@ -298,7 +298,7 @@ function paintHS(a) { const el = document.getElementById('hs-' + a.id); if (el) 
 function vHeadshots() {
   const need = A.filter(a => !(a.shots || []).some(x => x.season === seasonNow()));
   const list = [...need, ...A.filter(a => !need.includes(a))];
-  return `<a class="back" href="#athletes">← roster</a><div class="pagehead"><div><p class="kicker">${pl(need.length, 'athlete')} without a ${seasonNow()} headshot · official team roster pages only</p><h1>Head<em>shots.</em></h1></div><div class="acts"><button class="btn go" type="button" data-act="hs-all"${need.length ? '' : ' disabled'}>Find all missing</button></div></div>
+  return `<a class="back" href="#athletes">← roster</a><div class="pagehead"><div><p class="kicker">${pl(need.length, 'athlete')} without a ${seasonNow()} headshot · official team roster pages only</p><h1>Head<em>shots.</em></h1></div><div class="acts"><button class="btn go" type="button" data-act="hs-all"${need.length ? '' : ' disabled'}>Find all missing</button><button class="btn" type="button" data-act="hs-saveall">Save all found</button></div></div>
   <p class="lede">I look on each player's official roster page, take their headshot and remove the background. Nothing saves until you check the match and tap Save.</p>
   <div class="hsgrid">${list.map(hsCard).join('') || empty('Add athletes first.')}</div>`;
 }
@@ -1216,6 +1216,11 @@ const ACTIONS = {
     await refresh('Date added');
   }),
   'new-list': () => openForm('New client list', [{ id: 'name', label: 'List name, like Chris Rogers', req: true, wide: true }], async v => { const b = throwIf(await sb.from('books').insert({ name: v.name.trim() }).select('id').single()); throwIf(await sb.from('book_members').insert({ book_id: b.id, user_id: me.id })); await refresh(v.name.trim() + ' list added'); }),
+  'hs-saveall': async () => {
+    const ready = A.filter(a => HS[a.id]?.st === 'ready'); if (!ready.length) { toast('Nothing found yet. Tap Find all missing first.'); return; }
+    let n = 0; for (const a of ready) { try { await saveHeadshot(a, HS[a.id].shot, seasonNow(), HS[a.id].source); HS[a.id] = { st: 'saved' }; n++; } catch (e) { HS[a.id] = { st: 'error', msg: 'Didn\'t save. Try again.' }; } }
+    await refresh(pl(n, 'headshot') + ' saved');
+  },
   'clear-sample': () => openForm('Clear sample data?', [{ id: 'ok', label: 'Yes, delete all sample athletes and their records', type: 'checkbox', wide: true }], async v => {
     if (!v.ok) throw new Error('Tick the box to confirm.');
     throwIf(await sb.rpc('clear_sample_data'));
