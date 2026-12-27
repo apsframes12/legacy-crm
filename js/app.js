@@ -70,7 +70,7 @@ async function load() {
   if (!isStaff()) return;
   const [profiles, schools, athletes, portal, recruiting, contacts, updates, tasks, keydates, alerts, fit, intel, accts, snaps, posts, media, queue, prospects, partners] = await Promise.all([
     q(sb.from('profiles').select('*').order('created_at')),
-    q(sb.from('schools').select('id,name,kind')),
+    q(sb.from('schools').select('id,name,kind,roster_url,color_primary,color_secondary')),
     q(sb.from('athletes').select('*').order('last_name')),
     q(sb.from('portal_entries').select('*').order('created_at', { ascending: false })),
     q(sb.from('recruiting').select('*')),
@@ -210,7 +210,16 @@ function alerts() {
 
 /* ---------------- player photos ---------------- */
 const hue = a => [...(a.first + a.last)].reduce((n, c) => n + c.charCodeAt(0), 0) % 360;
-const AV = (a, sz = '') => `<span class="av ${sz}" style="--h:${hue(a)}" ${a.photo ? `data-avatar="${esc(a.photo)}"` : ''}><i>${esc((a.first[0] || '') + (a.last[0] || ''))}</i></span>`;
+// School team colors behind the headshot: main color fills the circle, second color is the ring.
+const hexLum = h => { const n = parseInt(String(h).slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255].map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; };
+const isHex = h => /^#[0-9a-f]{6}$/i.test(h || '');
+function teamOf(a) { const s = a && SCHOOLS.find(x => x.id === a.schoolId); return s && isHex(s.color_primary) ? s : null; }
+function avStyle(a) {
+  const s = teamOf(a); if (!s) return { cls: '', css: `--h:${hue(a)}` };
+  const c2 = isHex(s.color_secondary) ? s.color_secondary : '#ffffff', rg = hexLum(c2) < .03 || Math.abs(hexLum(c2) - hexLum(s.color_primary)) < .02 ? 'rgba(255,255,255,.22)' : c2;
+  return { cls: ' tc', css: `--h:${hue(a)};--c1:${s.color_primary};--rg:${rg}` };
+}
+const AV = (a, sz = '') => { const t = avStyle(a); return `<span class="av ${sz}${t.cls}" style="${t.css}" ${a.photo ? `data-avatar="${esc(a.photo)}"` : ''}><i>${esc((a.first[0] || '') + (a.last[0] || ''))}</i></span>`; };
 const AVURL = {};
 async function loadAvatars() {
   const els = [...document.querySelectorAll('[data-avatar]')]; if (!els.length) return;
@@ -297,7 +306,12 @@ async function hsAll() {
 function headshotPanel(a) {
   const shots = a.shots || [];
   return panel('Headshots', `<button class="btn sm" type="button" data-hsup="${a.id}">Upload</button><a class="btn sm" href="#headshots" data-hsgo="${a.id}">Find on roster</a>`,
-    shots.length ? `<div class="hsstrip">${shots.map(x => `<div class="hsthumb${x.path === a.photo ? ' on' : ''}"><span class="av lg" style="--h:${hue(a)}" data-avatar="${esc(x.path)}"><i>${x.season}</i></span><b>${x.season}</b>${x.path === a.photo ? '<span class="mono">in use</span>' : `<button class="btn sm" type="button" data-hsuse="${x.id}">Use</button>`}<button class="btn sm del" type="button" data-hsdel="${x.id}" aria-label="Delete the ${x.season} headshot">Delete</button></div>`).join('')}</div>` : empty('No headshots yet. Upload one, or find it on the team roster page.'), 's12');
+    (teamColorsRow(a)) + (shots.length ? `<div class="hsstrip">${shots.map(x => `<div class="hsthumb${x.path === a.photo ? ' on' : ''}"><span class="av lg${avStyle(a).cls}" style="${avStyle(a).css}" data-avatar="${esc(x.path)}"><i>${x.season}</i></span><b>${x.season}</b>${x.path === a.photo ? '<span class="mono">in use</span>' : `<button class="btn sm" type="button" data-hsuse="${x.id}">Use</button>`}<button class="btn sm del" type="button" data-hsdel="${x.id}" aria-label="Delete the ${x.season} headshot">Delete</button></div>`).join('')}</div>` : empty('No headshots yet. Upload one, or find it on the team roster page.')), 's12');
+}
+function teamColorsRow(a) {
+  const s = a.schoolId && SCHOOLS.find(x => x.id === a.schoolId); if (!s) return '';
+  const c1 = isHex(s.color_primary) ? s.color_primary : '#2a2a2e', c2 = isHex(s.color_secondary) ? s.color_secondary : '#ffffff';
+  return `<div class="tcrow"><span class="mono">${esc(s.name)} colors behind the headshot</span><label><input type="color" value="${c1}" data-tcol="color_primary" data-tsch="${s.id}" aria-label="${esc(s.name)} main color"><span>main</span></label><label><input type="color" value="${c2}" data-tcol="color_secondary" data-tsch="${s.id}" aria-label="${esc(s.name)} ring color"><span>ring</span></label>${isHex(s.color_primary) ? '' : '<span class="mono">not set yet</span>'}</div>`;
 }
 function squareJpeg(file, size = 640) {
   return new Promise((res, rej) => {
@@ -1600,6 +1614,7 @@ function bindView(view) {
   view.addEventListener('submit', e => { if (e.target.id === 'audbar') { e.preventDefault(); const v = $('audq').value.trim(); openAudible(); if (v) ask(v); } });
   view.addEventListener('change', e => {
     const t = e.target;
+    if (t.dataset.tcol) { const v = t.value.toUpperCase(), s = SCHOOLS.find(x => x.id === t.dataset.tsch); if (s && isHex(v)) { s[t.dataset.tcol] = v; if (t.dataset.tcol === 'color_secondary' && !isHex(s.color_primary)) s.color_primary = '#2A2A2E'; run(sb.from('schools').update({ color_primary: s.color_primary, color_secondary: s.color_secondary || null }).eq('id', s.id), s.name + ' colors saved'); } return; }
     if (t.dataset.task) { const done = t.checked; run(sb.from('tasks').update({ stage: done ? 'done' : 'todo' }).eq('id', t.dataset.task), done ? 'Marked done' : 'Reopened'); }
     else if (t.id === 'move') movePortal(current(), t.value);
     else if (t.id === 'posted') { const a = current(); run(sb.from('portal_entries').update({ announcement_posted: t.checked }).eq('id', a.portal.id), t.checked ? 'Marked as announced' : 'Marked as not announced'); }
