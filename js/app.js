@@ -881,7 +881,7 @@ function portalOfferForm(a, offer) {
  ],async v=>{const sid=await schoolId(v.school,'college');const row={athlete_id:a.id,school_id:sid,competition_level:v.level,expected_role:v.role,scholarship_status:v.scholarship,offer_status:v.status,offer_date:v.date||null,coach_name:v.coach||null,coach_contact:v.contact||null,notes:v.notes||null,created_by:me.id};
  const saved=throwIf(offer?await sb.from('portal_offers').update(row).eq('id',offer.id).select('id').single():await sb.from('portal_offers').upsert(row,{onConflict:'athlete_id,school_id'}).select('id').single());
  if(canMoney() && v.nil!=='') throwIf(await sb.from('portal_offer_financials').upsert({offer_id:saved.id,nil_value_cents:Math.round(Number(v.nil)*100),updated_at:new Date().toISOString()},{onConflict:'offer_id'}));
- else if(canMoney()) throwIf(await sb.from('portal_offer_financials').delete().eq('offer_id',saved.id));
+ else if(canMoney()) throwIf(await sb.from('portal_offer_financials').upsert({offer_id:saved.id,nil_value_cents:null,updated_at:new Date().toISOString()},{onConflict:'offer_id'}));
  throwIf(await sb.from('updates').insert({athlete_id:a.id,author_id:me.id,source:'manual',category:'recruiting',body:(offer?'Updated':'Added')+' transfer offer: '+v.school+' · '+v.status+'.'}));
  await refresh(offer?'Offer updated':'Offer saved');},'Save',offer&&isAdmin()?delBtn('Delete offer','Delete this offer?','This school offer will be removed from the athlete\'s transfer comparison.','Yes, delete offer',async()=>{throwIf(await sb.from('portal_offers').delete().eq('id',offer.id));await refresh('Offer deleted');}):null);
 }
