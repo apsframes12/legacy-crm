@@ -98,6 +98,7 @@ async function load() {
     q(sb.from('athlete_partners').select('*')),
     q(sb.from('portal_offers').select('*').order('created_at', { ascending: false })).catch(() => [])
   ]);
+  const portalFinancials = canMoney() ? await q(sb.from('portal_offer_financials').select('*')) : [];
   const deals = canMoney() ? await q(sb.from('deals').select('*')) : await q(sb.rpc('deals_overview'));
   const stats = await q(sb.from('athlete_stats').select('*').order('season', { ascending: false }));
   const shots = await q(sb.from('athlete_photos').select('*').order('season', { ascending: false })).catch(() => []);
@@ -124,7 +125,7 @@ async function load() {
     const parts = (p.full_name || '').split(/\s+/).filter(Boolean);
     PEOPLE[p.id] = { ...p, name: first, ini: (parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : first.slice(0, 2)).toUpperCase() };
   });
-  SCHOOLS = schools; PORTAL_OFFERS = portalOffers || [];
+  SCHOOLS = schools; PORTAL_OFFERS = (portalOffers || []).map(o => ({ ...o, nil_value_cents: portalFinancials.find(f => f.offer_id === o.id)?.nil_value_cents ?? null }));
   const sName = id => schools.find(s => s.id === id)?.name || '';
   const now = Date.now();
   A = athletes.map(a => {
@@ -760,7 +761,7 @@ function vCalendar() {
   const base = today(); base.setDate(1); base.setMonth(base.getMonth() + calMonth);
   const y = base.getFullYear(), m = base.getMonth(), first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate();
   if (!calSeenTask) { calTypes.add('task'); calSeenTask = true; }
-  const mine = TASKS.filter(t => !t.done && (t.whoAll.includes(me.id) || t.all) && t.due != null).map(t => ({ t: t.t, k: 'task', kind: 'task', d: t.due, a: t.a, task: t.id }));
+  const mine = TASKS.filter(t => !t.done && t.due != null).map(t => ({ t: t.t, k: 'task', kind: 'task', d: t.due, a: t.a, task: t.id }));
   const ev = [...KEYDATES, ...mine].filter(k => k.d != null && calTypes.has(k.k));
   const cells = [];
   for (let i = 0; i < first; i++) cells.push('<div class="cd off"></div>');
@@ -877,7 +878,11 @@ function portalOfferForm(a, offer) {
  {id:'scholarship',label:'Scholarship',type:'select',value:r.scholarship_status||'Unknown',options:['Full scholarship','Partial scholarship','Walk-on','Preferred walk-on','Unknown'].map(x=>[x,x])},
  {id:'status',label:'Offer status',type:'select',value:r.offer_status||'Active',options:['Active','Verbal','Visit scheduled','Negotiating','Accepted','Declined','Withdrawn'].map(x=>[x,x])},
  {id:'date',label:'Offer date',type:'date',value:r.offer_date||''},{id:'coach',label:'Coach / recruiting contact',value:r.coach_name||''},{id:'contact',label:'Coach contact details',value:r.coach_contact||''},{id:'notes',label:'Notes',type:'textarea',value:r.notes||''}
- ],async v=>{const sid=await schoolId(v.school,'college');const row={athlete_id:a.id,school_id:sid,competition_level:v.level,expected_role:v.role,scholarship_status:v.scholarship,offer_status:v.status,offer_date:v.date||null,coach_name:v.coach||null,coach_contact:v.contact||null,notes:v.notes||null,created_by:me.id};if(canMoney())row.nil_value_cents=v.nil===''?null:Math.round(Number(v.nil)*100);throwIf(offer?await sb.from('portal_offers').update(row).eq('id',offer.id):await sb.from('portal_offers').upsert(row,{onConflict:'athlete_id,school_id'}));await refresh(offer?'Offer updated':'Offer saved');},'Save',offer&&isAdmin()?delBtn('Delete offer','Delete this offer?','This school offer will be removed from the athlete\'s transfer comparison.','Yes, delete offer',async()=>{throwIf(await sb.from('portal_offers').delete().eq('id',offer.id));await refresh('Offer deleted');}):null);
+ ],async v=>{const sid=await schoolId(v.school,'college');const row={athlete_id:a.id,school_id:sid,competition_level:v.level,expected_role:v.role,scholarship_status:v.scholarship,offer_status:v.status,offer_date:v.date||null,coach_name:v.coach||null,coach_contact:v.contact||null,notes:v.notes||null,created_by:me.id};
+ const saved=throwIf(offer?await sb.from('portal_offers').update(row).eq('id',offer.id).select('id').single():await sb.from('portal_offers').upsert(row,{onConflict:'athlete_id,school_id'}).select('id').single());
+ if(canMoney() && v.nil!=='') throwIf(await sb.from('portal_offer_financials').upsert({offer_id:saved.id,nil_value_cents:Math.round(Number(v.nil)*100),updated_at:new Date().toISOString()},{onConflict:'offer_id'}));
+ else if(canMoney()) throwIf(await sb.from('portal_offer_financials').delete().eq('offer_id',saved.id));
+ await refresh(offer?'Offer updated':'Offer saved');},'Save',offer&&isAdmin()?delBtn('Delete offer','Delete this offer?','This school offer will be removed from the athlete\'s transfer comparison.','Yes, delete offer',async()=>{throwIf(await sb.from('portal_offers').delete().eq('id',offer.id));await refresh('Offer deleted');}):null);
 }
 
 async function vAthlete(a) {
@@ -1321,8 +1326,9 @@ const ACTIONS = {
       { id: 'fit', label: 'ProgramFit score (0 to 100)', type: 'number' }
     ], async v => {
       const sid = await schoolId(v.school, 'college');
-      throwIf(await sb.from('recruiting').upsert({ athlete_id: a.id, school_id: sid, stage: v.stage, visit_date: v.date || null, coach_name: v.coach || null, fit_score: intOrNull(v.fit) }, { onConflict: 'athlete_id,school_id' }));
-      if (v.date && isVisit(v.stage)) throwIf(await sb.from('key_dates').insert({ title: fullName(a) + ' visit · ' + v.school, kind: 'visit', starts_on: v.date, athlete_id: a.id }));
+      const recruiting = throwIf(await sb.from('recruiting').upsert({ athlete_id: a.id, school_id: sid, stage: v.stage, visit_date: v.date || null, coach_name: v.coach || null, fit_score: intOrNull(v.fit) }, { onConflict: 'athlete_id,school_id' }).select('id').single());
+      if (v.date && isVisit(v.stage)) throwIf(await sb.from('key_dates').upsert({ recruiting_id: recruiting.id, title: fullName(a) + ' visit · ' + v.school, kind: 'visit', starts_on: v.date, athlete_id: a.id }, { onConflict: 'recruiting_id' }));
+      else throwIf(await sb.from('key_dates').delete().eq('recruiting_id', recruiting.id));
       await refresh('School saved');
     });
   },
