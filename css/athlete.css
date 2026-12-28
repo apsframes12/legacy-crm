@@ -87,3 +87,19 @@ em{font-family:var(--serif);font-style:italic;font-weight:400;letter-spacing:-.0
   .thread:empty{display:none}
   .pages{padding:10px;gap:10px}
 }
+
+/* Embedded DocuSeal signing */
+.doc-actions{display:flex;align-items:center;gap:9px;flex:none}
+.doc-actions .dl{white-space:nowrap}
+.sign-btn{width:auto;height:38px;padding:0 15px;border-radius:999px;font-size:13px;white-space:nowrap}
+.sign-note{margin:0;padding:10px 18px;border-bottom:1px solid var(--line);font-size:13px;color:var(--mute);background:rgba(91,141,255,.07)}
+.sign-note.done{color:#b8d0ff;background:rgba(47,107,255,.12)}
+.sign-note.error{color:#ffb1a9;background:rgba(255,91,77,.08)}
+.sign-modal{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:16px;background:rgba(0,0,0,.82);backdrop-filter:blur(8px)}
+.sign-modal-card{width:min(980px,100%);height:min(850px,92dvh);display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--line2);border-radius:18px;background:var(--raise);box-shadow:0 24px 90px rgba(0,0,0,.5)}
+.sign-modal-card header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.sign-modal-card header div{display:grid;gap:2px}
+.sign-modal-card header b{font-weight:600}
+.sign-modal-card header span{font-size:12px;color:var(--dim)}
+.sign-modal-card iframe{flex:1;width:100%;min-height:0;border:0;background:#fff}
+@media(max-width:560px){.dochead{align-items:flex-start}.doc-actions{flex-wrap:wrap;justify-content:flex-end}.sign-btn{height:36px;padding:0 12px}.sign-modal{padding:0}.sign-modal-card{height:100dvh;border-radius:0}}
