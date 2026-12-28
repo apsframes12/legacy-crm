@@ -50,9 +50,9 @@ const dealCol = s => s === 'active' || s === 'signed' ? 'var(--neon)' : s === 'c
 let session = null, me = null;
 let PEOPLE = {}, A = [], SCHOOLS = [], TASKS = [], UPDATES = [], KEYDATES = [], ALERTS = [], PORTAL_OFFERS = [];
 let INTEL = [], PROSPECTS = [], CONTRACTS = [], QUEUE = [], MEDIA = [], PARTNERS = [];
-let BOOKS = [], BMEM = [], SHARES = [], WAITING = [];
+let BOOKS = [], BMEM = [], SHARES = [], ABM = [], WAITING = [];
 let PCON = [], PINV = [], PLOG = [], PQS = [];
-let calSeenTask = false, vaultF = 'all', hlevel = 'all', tfilter = 'mine', ptab = 'overview', calMonth = 0, calTypes = null, rosterSort = 'priority';
+let calSeenTask = false, vaultF = 'all', hlevel = 'all', tfilter = 'mine', ptab = 'overview', calMonth = 0, calTypes = null, rosterSort = 'priority', rosterSaving = false, selectedPortalOffer = null;
 const canMoney = () => !!me && (me.role === 'admin' || me.can_view_finances);
 const canPrivate = () => !!me && (me.role === 'admin' || me.can_view_private);
 const isAdmin = () => !!me && me.role === 'admin';
@@ -106,6 +106,7 @@ async function load() {
   WAITING = await q(sb.from('team_waiting').select('*').is('claimed_by', null).order('created_at')).catch(() => []);
   BMEM = await q(sb.from('book_members').select('*')).catch(() => []);
   SHARES = await q(sb.from('athlete_shares').select('*')).catch(() => []);
+  ABM = await q(sb.from('athlete_book_memberships').select('*')).catch(() => []);
   try { const td = iso(today()); DISMISS = (await q(sb.from('move_dismissals').select('athlete_id,move_key,kind,hide_until'))).filter(x => x.hide_until >= td); } catch (e) { DISMISS = []; console.warn('move_dismissals', e); }
   const contracts = canMoney() ? await q(sb.from('contracts').select('*').order('created_at', { ascending: false })) : [];
   if (canMoney()) {
@@ -136,7 +137,7 @@ async function load() {
     });
     const dob = dobs.find(d => d.athlete_id === a.id)?.date_of_birth || null;
     return {
-      id: a.id, first: a.first_name, last: a.last_name, pos: a.position || '', raw: a, book: a.book_id || null, rstat: a.roster_status || null, prio: a.priority ?? null,
+      id: a.id, first: a.first_name, last: a.last_name, pos: a.position || '', raw: a, book: a.book_id || null, books: ABM.filter(m => m.athlete_id === a.id).map(m => m.book_id), rstat: a.roster_status || null, prio: a.priority ?? null,
       lvl: a.level === 'high_school' ? 'hs' : a.level, school: sName(a.current_school_id), schoolId: a.current_school_id, elig: a.eligibility_left, cls: a.grad_year,
       ht: ht(a.height_inches), wt: a.weight_lbs, num: a.jersey_number || '', home: a.hometown || '',
       contact: a.last_contacted_at ? -Math.floor((now - new Date(a.last_contacted_at)) / 864e5) : null, every: a.contact_every_days || 14,
@@ -338,14 +339,15 @@ const bookName = id => BOOKS.find(b => b.id === id)?.name || '';
 const defaultBook = () => { const mine = myBooks(); return (mine.find(b => b.created_by === me.id) || mine[0])?.id || ''; };
 function sharePanel(a) {
   const team = Object.values(PEOPLE).filter(p => ['admin', 'agent', 'intern'].includes(p.role));
-  const inList = p => BMEM.some(m => m.book_id === a.book && m.user_id === p.id);
+  const athleteBooks = (a.books || []).map(id => BOOKS.find(b => b.id === id)).filter(Boolean);
   const shared = SHARES.filter(x => x.athlete_id === a.id).map(x => PEOPLE[x.user_id]).filter(Boolean);
-  const can = team.filter(p => !inList(p) && !shared.includes(p));
-  const lst = bookName(a.book), members = team.filter(inList);
-  return panel('Who sees ' + esc(a.first), '', `<div class="kv"><span>List</span><span>${lst ? esc(lst) : '<span class="mono">none</span>'}</span></div>
-    <div class="kv"><span>On that list</span><span>${members.map(p => esc(p.full_name || p.name)).join(', ') || '<span class="mono">nobody you can see</span>'}</span></div>
+  const can = team.filter(p => !shared.includes(p) && !athleteBooks.some(b => BMEM.some(m => m.book_id === b.id && m.user_id === p.id)));
+  const availableBooks = myBooks().filter(b => !(a.books || []).includes(b.id));
+  const memberships = athleteBooks.map(b => `<span class="pchip">${esc(b.name)}${isAdmin() ? `<button type="button" data-athletebookdel="${b.id}" data-abid="${a.id}" aria-label="Remove ${esc(fullName(a))} from ${esc(b.name)}" title="Remove from this list">×</button>` : ''}</span>`).join('') || '<span class="mono">No client list memberships</span>';
+  return panel('Who sees ' + esc(a.first), '', `<div class="kv"><span>Client lists</span><span class="chipline">${memberships}</span></div>
+    ${isAdmin() && availableBooks.length ? `<div class="kv"><span>Add to another list</span><span><select data-athletebookadd="${a.id}" aria-label="Add ${esc(fullName(a))} to another list"><option value="">Choose a list</option>${availableBooks.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select></span></div>` : ''}
     <div class="kv"><span>Also shared with</span><span class="chipline">${shared.map(p => `<span class="pchip">${esc(p.full_name || p.name)}<button type="button" data-sharedel="${p.id}" data-said="${a.id}" aria-label="Stop sharing with ${esc(p.full_name)}">×</button></span>`).join('') || '<span class="mono">nobody</span>'}</span></div>
-    ${can.length ? `<div class="kv"><span>Share with</span><span><select data-shareadd="${a.id}" aria-label="Share ${esc(fullName(a))} with"><option value="">Pick a person</option>${can.map(p => `<option value="${p.id}">${esc(p.full_name)}</option>`).join('')}</select></span></div>` : ''}`, 's4');
+    ${can.length ? `<div class="kv"><span>Share with</span><span><select data-shareadd="${a.id}" aria-label="Share ${esc(fullName(a))} with"><option value="">Pick a person</option>${can.map(p => `<option value="${p.id}">${esc(p.full_name)}</option>`).join('')}</select></span></div>` : ''}<p class="hint">Removing an athlete from a list only removes that list membership. It does not delete the athlete or affect their other lists.</p>`, 's4');
 }
 function teamColorsRow(a) {
   const s = a.schoolId && SCHOOLS.find(x => x.id === a.schoolId); if (!s) return '';
@@ -568,15 +570,40 @@ function rstatCell(a) {
   return `<label class="rstat rowctl" style="--sc:${cur ? cur[2] : 'var(--dim)'}"><i></i><select data-rstat="${a.id}" aria-label="Status for ${esc(fullName(a))}">${cur ? '' : '<option value="" selected>Set status</option>'}${opts.map(([k, t]) => `<option value="${k}"${k === a.rstat ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
 }
 async function moveRoster(id, dir) {
-  const shown = A.filter(a => hlevel === 'all' || a.lvl === hlevel).sort(byPrio), i = shown.findIndex(a => a.id === id), j = i + dir;
-  if (i < 0 || j < 0 || j >= shown.length) return;
-  const all = [...A].sort(byPrio), ai = all.indexOf(shown[i]), aj = all.indexOf(shown[j]);
-  [all[ai], all[aj]] = [all[aj], all[ai]];
-  const changed = all.map((a, k) => ({ a, n: k + 1 })).filter(x => x.a.prio !== x.n);
+  // Reorder only the visible group, preserving positions occupied by filtered-out athletes.
+  if (rosterSaving || ![-1, 1].includes(dir)) return;
+  const visible = A.filter(a => hlevel === 'all' || a.lvl === hlevel).sort(byPrio);
+  const from = visible.findIndex(a => a.id === id), to = from + dir;
+  if (from < 0 || to < 0 || to >= visible.length) return;
+
+  const ordered = [...A].sort(byPrio);
+  const visibleIds = new Set(visible.map(a => a.id));
+  const slots = ordered.map((a, i) => visibleIds.has(a.id) ? i : -1).filter(i => i >= 0);
+  const reordered = [...visible];
+  [reordered[from], reordered[to]] = [reordered[to], reordered[from]];
+  slots.forEach((slot, i) => { ordered[slot] = reordered[i]; });
+
+  const changed = ordered.map((a, i) => ({ a, n: i + 1 })).filter(x => x.a.prio !== x.n);
+  if (!changed.length) return;
+  const previous = changed.map(x => ({ a: x.a, prio: x.a.prio }));
+  rosterSaving = true;
   changed.forEach(x => { x.a.prio = x.n; });
-  rosterSort = 'priority'; render();
-  const rs = await Promise.all(changed.map(x => sb.from('athletes').update({ priority: x.n }).eq('id', x.a.id)));
-  const bad = rs.find(r => r.error); if (bad) { fail(bad.error); refresh(); }
+  rosterSort = 'priority';
+  render();
+  try {
+    const results = await Promise.all(changed.map(x =>
+      sb.from('athletes').update({ priority: x.n }).eq('id', x.a.id)
+    ));
+    const failed = results.find(r => r.error);
+    if (failed) throw failed.error;
+  } catch (e) {
+    previous.forEach(x => { x.a.prio = x.prio; });
+    fail(e, 'Could not save roster order');
+    await refresh();
+  } finally {
+    rosterSaving = false;
+    render();
+  }
 }
 function vAthletes() {
   const list = A.filter(a => hlevel === 'all' || a.lvl === hlevel);
@@ -600,7 +627,7 @@ function vAthletes() {
       <td>${a.lvl === 'hs' ? 'HS' + (a.cls ? ' · ' + a.cls : '') : a.lvl === 'pro' ? 'Pro' : 'College' + (a.elig != null ? ' · ' + yrs(a.elig) : '')}</td><td>${esc(a.school)}</td><td>${status}</td>
       <td>${a.score ? `<span class="score">${a.score.score}</span> <span class="mono">${kfmt(a.score.followers)}</span>` : '<span class="mono">–</span>'}</td>
       <td style="color:${quiet(a) ? 'var(--red)' : 'inherit'}">${contactTxt(a)}</td><td class="mono">${TASKS.filter(t => !t.done && t.a === a.id).length}</td>
-      <td class="prio"><div class="rowctl arrows"><span class="mono">${rosterSort === 'priority' ? idx + 1 : ''}</span><button type="button" class="arw" data-rmove="${a.id}" data-dir="-1" aria-label="Move ${esc(fullName(a))} up"${up || rosterSort !== 'priority' ? '' : ' disabled'}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="arw" data-rmove="${a.id}" data-dir="1" aria-label="Move ${esc(fullName(a))} down"${down || rosterSort !== 'priority' ? '' : ' disabled'}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></td></tr>`;
+      <td class="prio"><div class="rowctl arrows"><span class="mono">${rosterSort === 'priority' ? idx + 1 : ''}</span><button type="button" class="arw" data-rmove="${a.id}" data-dir="-1" aria-label="Move ${esc(fullName(a))} up"${rosterSaving || up || rosterSort !== 'priority' ? ' disabled' : ''}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="arw" data-rmove="${a.id}" data-dir="1" aria-label="Move ${esc(fullName(a))} down"${rosterSaving || down || rosterSort !== 'priority' ? ' disabled' : ''}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></td></tr>`;
   }).join('')}</tbody></table></div></div>` : empty('No athletes yet. Add your first one.')}</div>`;
 }
 
@@ -795,7 +822,7 @@ function vTeam() {
     <td>${p.role === 'partner' ? `${PARTNERS.filter(x => x.profile_id === p.id).map(x => esc(byId(x.athlete_id) ? fullName(byId(x.athlete_id)) : '')).join(', ') || '<span class="mono">none</span>'}${ad ? ` <button class="btn sm" type="button" data-assign="${p.id}">Assign</button>` : ''}` : '<span class="mono">–</span>'}</td>${ad ? `<td>${p.id !== me.id ? `<button class="btn sm del" type="button" data-rmuser="${p.id}" aria-label="Remove ${esc(p.full_name)}">Remove</button>` : ''}</td>` : ''}</tr>`).join('')}
   </tbody></table></div>`)}
   ${crs.length && ad ? panel('Cutroom sign-ups', '', `<p class="mono">${pl(crs.length, 'person', 'people')} signed up for Cutroom, not Legacy ARM. Approve them in Cutroom. They stay out of the team list so nobody joins Legacy by mistake.</p>${crs.map(p => `<div class="kv"><span><b>${esc(p.full_name)}</b> <span class="mono">${esc(p.email)}</span></span><span>${SHOWCR.has(p.id) ? '<span class="mono">shown in the team list</span>' : `<button class="btn sm" type="button" data-showcr="${p.id}">They work with us</button>`}</span></div>`).join('')}`, 'mt') : ''}
-  ${panel('Client lists', ad ? '<button class="btn sm" type="button" data-act="new-list">New list</button>' : '', (BOOKS.length ? BOOKS.map(b => { const mem = BMEM.filter(m => m.book_id === b.id).map(m => PEOPLE[m.user_id]).filter(Boolean), out = Object.values(PEOPLE).filter(p => ['admin', 'agent', 'intern'].includes(p.role) && !mem.includes(p)); return `<div class="kv blist"><span><b>${esc(b.name)}</b> <span class="mono">${pl(A.filter(x => x.book === b.id).length, 'athlete')} you can see</span></span><span class="chipline">${mem.map(p => `<span class="pchip">${esc(p.full_name || p.name)}${ad ? `<button type="button" data-bmdel="${p.id}" data-bid="${b.id}" aria-label="Take ${esc(p.full_name)} off ${esc(b.name)}">×</button>` : ''}</span>`).join('')}${ad && out.length ? `<select data-bmadd="${b.id}" aria-label="Add someone to ${esc(b.name)}"><option value="">Add person</option>${out.map(p => `<option value="${p.id}">${esc(p.full_name)}</option>`).join('')}</select>` : ''}</span></div>`; }).join('') : empty('No lists yet.')) + '<p class="lede" style="margin:12px 0 0">Everyone sees the athletes on the lists they\'re on, plus athletes shared with them one by one. Tasks marked for everyone show to the whole team.</p>', 'mt')}
+  ${panel('Client lists', ad ? '<button class="btn sm" type="button" data-act="new-list">New list</button>' : '', (BOOKS.length ? BOOKS.map(b => { const mem = BMEM.filter(m => m.book_id === b.id).map(m => PEOPLE[m.user_id]).filter(Boolean), out = Object.values(PEOPLE).filter(p => ['admin', 'agent', 'intern'].includes(p.role) && !mem.includes(p)); return `<div class="kv blist"><span><b>${esc(b.name)}</b> <span class="mono">${pl(A.filter(x => (x.books || []).includes(b.id)).length, 'athlete')} you can see</span></span><span class="chipline">${mem.map(p => `<span class="pchip">${esc(p.full_name || p.name)}${ad ? `<button type="button" data-bmdel="${p.id}" data-bid="${b.id}" aria-label="Take ${esc(p.full_name)} off ${esc(b.name)}">×</button>` : ''}</span>`).join('')}${ad && out.length ? `<select data-bmadd="${b.id}" aria-label="Add someone to ${esc(b.name)}"><option value="">Add person</option>${out.map(p => `<option value="${p.id}">${esc(p.full_name)}</option>`).join('')}</select>` : ''}</span></div>`; }).join('') : empty('No lists yet.')) + '<p class="lede" style="margin:12px 0 0">Everyone sees the athletes on the lists they\'re on, plus athletes shared with them one by one. Tasks marked for everyone show to the whole team.</p>', 'mt')}
   ${panel('Assistants and integrations', '', `<div class="kv"><span>Audible (in-app assistant)</span><span>on · AI answers from your Legacy ARM data (free Gemini)</span></div><div class="kv"><span>Sprout Social (social stats and posting)</span><span>needs your Sprout account</span></div><div class="kv"><span>DocuSign (e-signatures)</span><span>needs your DocuSign account</span></div><div class="kv"><span>Mr. Malloy's assistant and Claude</span><span>add updates and tasks with add_update and add_task</span></div>`, 'mt')}`;
 }
 
@@ -864,8 +891,33 @@ function contactHistory(a) {
 }
 
 function portalOfferTable(a, offers) {
- if(!offers.length)return empty('No offers tracked yet. Add the first school offer to build this athlete\'s transfer comparison.');
- return `<div class="scroll"><table class="stacked"><thead><tr><th>school</th><th>level</th><th>NIL value</th><th>expected role</th><th>scholarship</th><th>status</th><th></th></tr></thead><tbody>${[...offers].sort((x,y)=>(y.nil_value_cents||0)-(x.nil_value_cents||0)).map(o=>{const s=SCHOOLS.find(x=>x.id===o.school_id);return `<tr><td>${esc(s?.name||'Unknown school')}<div class="mono"><button class="link" type="button" data-offer-follow="${o.id}">Create follow-up</button></div></td><td>${esc(o.competition_level||'–')}</td><td>${!canMoney()?'<span class="mono">restricted</span>':o.nil_value_cents!=null?money(o.nil_value_cents/100):'–'}</td><td>${esc(o.expected_role||'Undetermined')}</td><td>${esc(o.scholarship_status||'Unknown')}</td><td>${esc(o.offer_status||'Active')}</td><td>${edBtn('data-eoffer',o.id,'Edit offer')}</td></tr>`}).join('')}</tbody></table></div>`;
+ if (!offers.length) return empty('No offers tracked yet. Add the first school offer to build this athlete\'s transfer comparison.');
+ const sorted = [...offers].sort((x, y) => (y.nil_value_cents || 0) - (x.nil_value_cents || 0));
+ const hats = sorted.map(o => {
+   const school = SCHOOLS.find(x => x.id === o.school_id);
+   const name = school?.name || 'Unknown school';
+   const initials = name.split(/\\s+/).filter(Boolean).slice(0, 3).map(x => x[0]).join('').toUpperCase();
+   const primary = isHex(school?.color_primary) ? school.color_primary : '#243b67';
+   const secondary = isHex(school?.color_secondary) ? school.color_secondary : '#ffffff';
+   return `<button type="button" class="offer-hat${selectedPortalOffer === o.id ? ' selected' : ''}" data-offer-hat="${o.id}" aria-pressed="${selectedPortalOffer === o.id}" aria-label="View ${esc(name)} offer details">
+     <span class="hat-art" style="--hat-color:${primary};--hat-trim:${secondary}"><span class="hat-crown"></span><span class="hat-mark">${esc(initials)}</span><span class="hat-brim"></span></span>
+     <span class="hat-school">${esc(name)}</span>
+   </button>`;
+ }).join('');
+ const selected = sorted.find(o => o.id === selectedPortalOffer);
+ const school = selected && SCHOOLS.find(x => x.id === selected.school_id);
+ const detail = selected ? `<div class="offer-hat-detail">
+   <div><span class="mono">Competition level</span><b>${esc(selected.competition_level || '–')}</b></div>
+   <div><span class="mono">NIL value</span><b>${!canMoney() ? 'Restricted' : selected.nil_value_cents != null ? money(selected.nil_value_cents / 100) : 'Not disclosed'}</b></div>
+   <div><span class="mono">Scholarship</span><b>${esc(selected.scholarship_status || 'Unknown')}</b></div>
+   <div><span class="mono">Expected role</span><b>${esc(selected.expected_role || 'Undetermined')}</b></div>
+   <div><span class="mono">Offer status</span><b>${esc(selected.offer_status || 'Active')}</b></div>
+   <div><span class="mono">Offer date</span><b>${selected.offer_date ? fmtDate(selected.offer_date) : 'Not recorded'}</b></div>
+   ${selected.coach_name ? `<div><span class="mono">Coach</span><b>${esc(selected.coach_name)}</b></div>` : ''}
+   ${selected.notes ? `<p>${esc(selected.notes)}</p>` : ''}
+   <div class="offer-hat-actions">${edBtn('data-eoffer', selected.id, 'Edit offer')} <button class="link" type="button" data-offer-follow="${selected.id}">Create follow-up task</button></div>
+ </div>` : '<p class="hint">Select a school hat to view its offer details.</p>';
+ return `<div class="offer-hats">${hats}</div>${detail}`;
 }
 function portalOfferForm(a, offer) {
  const r=offer||{};
@@ -1359,7 +1411,6 @@ function athleteForm(a) {
     { id: 'rstat', label: 'Status (same as on the roster)', type: 'select', value: r.roster_status || '', options: [['', 'Not set'], ...RSTAT.college.map(o => [o[0], o[1] + ' (college)']), ...RSTAT.hs.map(o => [o[0], o[1] + ' (high school)'])] },
     { id: 'every', label: 'Check in every (days)', type: 'number', value: r.contact_every_days ?? 14 },
     { id: 'minor', label: 'Under 18', type: 'checkbox', value: r.is_minor },
-    ...(myBooks().length > 1 ? [{ id: 'book', label: 'Client list', type: 'select', value: a ? a.book || '' : defaultBook(), options: myBooks().map(b => [b.id, b.name]) }] : [])
   ], async v => {
     const kind = v.level === 'high_school' ? 'high_school' : v.level === 'pro' ? 'pro' : 'college';
     const okStat = (RSTAT[v.level === 'high_school' ? 'hs' : v.level] || []).some(o => o[0] === v.rstat);
@@ -1367,9 +1418,10 @@ function athleteForm(a) {
     const row = { first_name: v.first, last_name: v.last, level: v.level, position: v.pos || null, current_school_id: await schoolId(v.school, kind),
       eligibility_left: intOrNull(v.elig), grad_year: intOrNull(v.grad), jersey_number: v.num || null, hometown: v.home || null,
       height_inches: intOrNull(v.height), weight_lbs: intOrNull(v.weight), contact_every_days: intOrNull(v.every) || 14, is_minor: v.minor, roster_status: v.rstat || null };
-    if (v.book) row.book_id = v.book;
     if (a) { throwIf(await sb.from('athletes').update(row).eq('id', a.id)); await refresh('Saved'); return; }
-    const made = throwIf(await sb.from('athletes').insert({ ...row, last_contacted_at: new Date().toISOString() }).select('id').single());
+    const initialBook = defaultBook() || null;
+    const made = throwIf(await sb.from('athletes').insert({ ...row, book_id: initialBook, last_contacted_at: new Date().toISOString() }).select('id').single());
+    if (initialBook) throwIf(await sb.from('athlete_book_memberships').upsert({ athlete_id: made.id, book_id: initialBook }, { onConflict: 'athlete_id,book_id' }));
     if (v.level === 'college') throwIf(await sb.from('portal_entries').insert({ athlete_id: made.id, from_school_id: row.current_school_id, stage: 'considering' }));
     await refresh(v.first + ' added');
     location.hash = 'a-' + made.id;
@@ -1727,6 +1779,8 @@ function bindView(view) {
     if ((el = g('[data-tf]'))) { tfilter = el.dataset.tf; render(); return; }
     if ((el = g('[data-tab]'))) { ptab = el.dataset.tab; render(); return; }
     if ((el = g('[data-bmdel]'))) { run(sb.from('book_members').delete().eq('book_id', el.dataset.bid).eq('user_id', el.dataset.bmdel), pname(el.dataset.bmdel) + ' taken off ' + bookName(el.dataset.bid)); return; }
+    if ((el = g('[data-athletebookdel]'))) { const bid = el.dataset.athletebookdel, aid = el.dataset.abid, listName = bookName(bid); if (!confirm('Remove ' + fullName(byId(aid)) + ' from ' + listName + '? This will not delete the athlete or remove them from any other list.')) return; (async () => { try { throwIf(await sb.from('athlete_book_memberships').delete().eq('athlete_id', aid).eq('book_id', bid)); const remaining = throwIf(await sb.from('athlete_book_memberships').select('book_id').eq('athlete_id', aid)); const current = byId(aid)?.raw?.book_id; if (current === bid) throwIf(await sb.from('athletes').update({ book_id: remaining[0]?.book_id || null }).eq('id', aid)); await refresh('Removed from ' + listName); } catch (e) { fail(e, 'Could not remove athlete from list'); } })(); return; }
+    if ((el = g('[data-offer-hat]'))) { selectedPortalOffer = selectedPortalOffer === el.dataset.offerHat ? null : el.dataset.offerHat; render(); return; }
     if ((el = g('[data-sharedel]'))) { run(sb.from('athlete_shares').delete().eq('athlete_id', el.dataset.said).eq('user_id', el.dataset.sharedel), 'Stopped sharing with ' + pname(el.dataset.sharedel)); return; }
     if ((el = g('[data-rmove]'))) { moveRoster(el.dataset.rmove, +el.dataset.dir); return; }
     if (g('.rowctl')) return;
@@ -1809,6 +1863,7 @@ function bindView(view) {
   view.addEventListener('change', e => {
     const t = e.target;
     if (t.dataset.bmadd) { if (t.value) run(sb.from('book_members').insert({ book_id: t.dataset.bmadd, user_id: t.value }), pname(t.value) + ' added to ' + bookName(t.dataset.bmadd)); return; }
+    if (t.dataset.athletebookadd) { if (t.value) run(sb.from('athlete_book_memberships').upsert({ athlete_id: t.dataset.athletebookadd, book_id: t.value }, { onConflict: 'athlete_id,book_id' }), fullName(byId(t.dataset.athletebookadd)) + ' added to ' + bookName(t.value)); return; }
     if (t.dataset.shareadd) { if (t.value) run(sb.from('athlete_shares').insert({ athlete_id: t.dataset.shareadd, user_id: t.value }), 'Shared with ' + pname(t.value)); return; }
     if (t.dataset.rstat) { const a = byId(t.dataset.rstat); if (a) { a.rstat = t.value || null; const o = (RSTAT[a.lvl] || []).find(x => x[0] === a.rstat); const lab = t.closest('.rstat'); if (lab && o) { lab.style.setProperty('--sc', o[2]); t.querySelector('option[value=""]')?.remove(); } run(sb.from('athletes').update({ roster_status: a.rstat }).eq('id', a.id), fullName(a) + ': ' + (o ? o[1].toLowerCase() : 'status cleared')); } return; }
     if (t.dataset.tcol) { const v = t.value.toUpperCase(), s = SCHOOLS.find(x => x.id === t.dataset.tsch); if (s && isHex(v)) { s[t.dataset.tcol] = v; if (t.dataset.tcol === 'color_secondary' && !isHex(s.color_primary)) s.color_primary = '#2A2A2E'; run(sb.from('schools').update({ color_primary: s.color_primary, color_secondary: s.color_secondary || null }).eq('id', s.id), s.name + ' colors saved'); } return; }
