@@ -660,7 +660,3 @@ td.prio{width:1%;white-space:nowrap;text-align:right}
 
 .logo img.lsa{height:20px;width:auto;display:block}
 .login .logo img.lsa{height:24px}
-
-/* ---------- task workflow status ---------- */
-.taskstage{font-family:var(--mono);font-size:10px;max-width:94px;min-height:26px;padding:3px 5px;margin-left:5px;border-radius:6px;background:var(--bg2);border:1px solid var(--line2);color:var(--mute)}
-.taskstage:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
