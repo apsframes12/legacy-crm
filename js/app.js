@@ -1967,7 +1967,7 @@ function loginView(mode = 'in', msg = '') {
       <h2>${mode === 'up' ? 'Create your account' : mode === 'reset' ? 'Reset your password' : 'Sign in'}</h2>
       ${mode === 'up' ? '<div class="field"><label for="a_first">First name</label><input id="a_first" autocomplete="given-name"></div><div class="field"><label for="a_last">Last name</label><input id="a_last" autocomplete="family-name"></div>' : ''}
       <div class="field"><label for="a_email">Email</label><input id="a_email" type="email" autocomplete="email"></div>
-      ${mode !== 'reset' ? `<div class="field"><label for="a_pass">Password</label><input id="a_pass" type="password" autocomplete="${mode === 'up' ? 'new-password' : 'current-password'}"></div>` : ''}
+      ${mode !== 'reset' ? `<div class="field"><label for="a_pass">Password</label><div class="password-wrap"><input id="a_pass" type="password" autocomplete="${mode === 'up' ? 'new-password' : 'current-password'}"><button class="password-toggle" type="button" data-password-toggle="a_pass" aria-controls="a_pass" aria-pressed="false">Show</button></div></div>` : ''}
       <p class="err" id="a_err">${esc(msg)}</p>
       <button class="btn go" type="submit">${mode === 'up' ? 'Create account' : mode === 'reset' ? 'Send reset link' : 'Sign in'}</button>
       <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:14px">
@@ -1975,6 +1975,15 @@ function loginView(mode = 'in', msg = '') {
       </div>
     </form></div>`;
   root.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => loginView(b.dataset.mode));
+  root.querySelectorAll('[data-password-toggle]').forEach(b => b.onclick = () => {
+    const input = $(b.dataset.passwordToggle);
+    if (!input) return;
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    b.textContent = show ? 'Hide' : 'Show';
+    b.setAttribute('aria-pressed', String(show));
+    input.focus();
+  });
   $('auth').onsubmit = async e => {
     e.preventDefault();
     const email = $('a_email').value.trim(), pass = $('a_pass')?.value || '', err = $('a_err');
@@ -1998,7 +2007,7 @@ function loginView(mode = 'in', msg = '') {
 }
 function newPasswordView() {
   root.innerHTML = `<div class="login"><section class="brand"><a class="logo" href="#">${MARK}<b>Legacy</b><span>arm</span></a><div><h1>New <em>password.</em></h1></div><span></span></section>
-    <form id="np" novalidate><h2>New password</h2><div class="field"><label for="np_pass">Password</label><input id="np_pass" type="password" autocomplete="new-password"></div><p class="err" id="np_err"></p><button class="btn go" type="submit">Save password</button></form></div>`;
+    <form id="np" novalidate><h2>New password</h2><div class="field"><label for="np_pass">Password</label><div class="password-wrap"><input id="np_pass" type="password" autocomplete="new-password"><button class="password-toggle" type="button" data-password-toggle="np_pass" aria-controls="np_pass" aria-pressed="false">Show</button></div></div><p class="err" id="np_err"></p><button class="btn go" type="submit">Save password</button></form></div>`;
   $('np').onsubmit = async e => {
     e.preventDefault();
     const p = $('np_pass').value; if (p.length < 8) { $('np_err').textContent = 'Use at least 8 characters.'; return; }
