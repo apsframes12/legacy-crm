@@ -96,7 +96,7 @@ async function load() {
     q(sb.from('content_queue').select('*').order('created_at', { ascending: false })),
     q(sb.from('prospects').select('*').order('created_at', { ascending: false })),
     q(sb.from('athlete_partners').select('*')),
-    q(sb.from('portal_offers').select('*').order('created_at', { ascending: false })).catch(() => [])
+    q(sb.from('portal_offers').select('*').order('created_at', { ascending: false }))
   ]);
   const portalFinancials = canMoney() ? await q(sb.from('portal_offer_financials').select('*')) : [];
   const deals = canMoney() ? await q(sb.from('deals').select('*')) : await q(sb.rpc('deals_overview'));
