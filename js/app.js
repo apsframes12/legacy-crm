@@ -548,7 +548,7 @@ function vPortal() {
       }).join('') || '<div class="empty">Drop a player here</div>'}
     </section>`;
   }).join('');
-  const rows = college.map(a => { const m = matches(a)[0]; return { a, m, days: a.portal?.entered != null ? -a.portal.entered : null, visits: a.schools.filter(x => isVisit(x.s)).length, offers: a.schools.filter(x => x.s === 'offer').length }; });
+  const rows = college.map(a => { const m = matches(a)[0]; return { a, m, days: a.portal?.entered != null ? -a.portal.entered : null, visits: a.schools.filter(x => isVisit(x.s)).length, offers: PORTAL_OFFERS.filter(x => x.athlete_id === a.id).length }; });
   return `<div class="pagehead"><div><p class="kicker">transfer portal · ${college.length} college athletes</p><h1>Portal <em>board.</em></h1></div><div class="acts">${audBtn('portal', 'Ask about the portal')}<button class="btn" type="button" data-act="add-athlete">Add athlete</button></div></div>
   <div class="window">${block}</div>
   <div class="board">${cols4}</div>
@@ -866,7 +866,7 @@ function contactHistory(a) {
 
 function portalOfferTable(a, offers) {
  if(!offers.length)return empty('No offers tracked yet. Add the first school offer to build this athlete\'s transfer comparison.');
- return `<div class="scroll"><table class="stacked"><thead><tr><th>school</th><th>level</th><th>NIL value</th><th>expected role</th><th>scholarship</th><th>status</th><th></th></tr></thead><tbody>${[...offers].sort((x,y)=>(y.nil_value_cents||0)-(x.nil_value_cents||0)).map(o=>{const s=SCHOOLS.find(x=>x.id===o.school_id);return `<tr><td>${esc(s?.name||'Unknown school')}</td><td>${esc(o.competition_level||'–')}</td><td>${canMoney()&&o.nil_value_cents!=null?money(o.nil_value_cents/100):o.nil_value_cents!=null?'restricted':'–'}</td><td>${esc(o.expected_role||'Undetermined')}</td><td>${esc(o.scholarship_status||'Unknown')}</td><td>${esc(o.offer_status||'Active')}</td><td>${edBtn('data-eoffer',o.id,'Edit offer')}</td></tr>`}).join('')}</tbody></table></div>`;
+ return `<div class="scroll"><table class="stacked"><thead><tr><th>school</th><th>level</th><th>NIL value</th><th>expected role</th><th>scholarship</th><th>status</th><th></th></tr></thead><tbody>${[...offers].sort((x,y)=>(y.nil_value_cents||0)-(x.nil_value_cents||0)).map(o=>{const s=SCHOOLS.find(x=>x.id===o.school_id);return `<tr><td>${esc(s?.name||'Unknown school')}<div class="mono"><button class="link" type="button" data-offer-follow="${o.id}">Create follow-up</button></div></td><td>${esc(o.competition_level||'–')}</td><td>${canMoney()&&o.nil_value_cents!=null?money(o.nil_value_cents/100):o.nil_value_cents!=null?'restricted':'–'}</td><td>${esc(o.expected_role||'Undetermined')}</td><td>${esc(o.scholarship_status||'Unknown')}</td><td>${esc(o.offer_status||'Active')}</td><td>${edBtn('data-eoffer',o.id,'Edit offer')}</td></tr>`}).join('')}</tbody></table></div>`;
 }
 function portalOfferForm(a, offer) {
  const r=offer||{};
@@ -882,6 +882,7 @@ function portalOfferForm(a, offer) {
  const saved=throwIf(offer?await sb.from('portal_offers').update(row).eq('id',offer.id).select('id').single():await sb.from('portal_offers').upsert(row,{onConflict:'athlete_id,school_id'}).select('id').single());
  if(canMoney() && v.nil!=='') throwIf(await sb.from('portal_offer_financials').upsert({offer_id:saved.id,nil_value_cents:Math.round(Number(v.nil)*100),updated_at:new Date().toISOString()},{onConflict:'offer_id'}));
  else if(canMoney()) throwIf(await sb.from('portal_offer_financials').delete().eq('offer_id',saved.id));
+ throwIf(await sb.from('updates').insert({athlete_id:a.id,author_id:me.id,source:'manual',category:'recruiting',body:(offer?'Updated':'Added')+' transfer offer: '+v.school+' · '+v.status+'.'}));
  await refresh(offer?'Offer updated':'Offer saved');},'Save',offer&&isAdmin()?delBtn('Delete offer','Delete this offer?','This school offer will be removed from the athlete\'s transfer comparison.','Yes, delete offer',async()=>{throwIf(await sb.from('portal_offers').delete().eq('id',offer.id));await refresh('Offer deleted');}):null);
 }
 
@@ -1756,6 +1757,7 @@ function bindView(view) {
     if ((el = g('[data-eupd]'))) { const u = UPDATES.find(x => x.id === el.dataset.eupd); if (u) updateForm(u); return; }
     if ((el = g('[data-edeal]'))) { const d = A.flatMap(a => a.deals).find(x => x.id === el.dataset.edeal); if (d) dealForm(d.raw.athlete_id, d); return; }
     if ((el = g('[data-eoffer]'))) { const o = PORTAL_OFFERS.find(x => x.id === el.dataset.eoffer); const a = byId(o?.athlete_id); if (a && o) portalOfferForm(a, o); return; }
+    if ((el = g('[data-offer-follow]'))) { const o = PORTAL_OFFERS.find(x => x.id === el.dataset.offerFollow), a = byId(o?.athlete_id), school = SCHOOLS.find(s => s.id === o?.school_id); if (a && o) taskForm(a.id, null, { title: 'Follow up with ' + (school?.name || 'school') + ' about transfer offer', athlete: a.id, due: iso(D(3)) }); return; }
     if ((el = g('[data-ekd]'))) { const k = KEYDATES.find(x => x.id === el.dataset.ekd); if (k) dateForm(k); return; }
     if ((el = g('[data-lvl]'))) { hlevel = el.dataset.lvl; render(); return; }
     if ((el = g('[data-tf]'))) { tfilter = el.dataset.tf; render(); return; }
