@@ -592,10 +592,10 @@ async function moveRoster(id, dir) {
   render();
   try {
     const results = await Promise.all(changed.map(x =>
-      sb.from('athletes').update({ priority: x.n }).eq('id', x.a.id)
+      sb.from('athletes').update({ priority: x.n }).eq('id', x.a.id).select('id')
     ));
-    const failed = results.find(r => r.error);
-    if (failed) throw failed.error;
+    const failed = results.find(r => r.error || !r.data?.length);
+    if (failed) throw failed.error || new Error('A roster priority update was blocked by database permissions.');
   } catch (e) {
     previous.forEach(x => { x.a.prio = x.prio; });
     fail(e, 'Could not save roster order');
@@ -1421,7 +1421,7 @@ function athleteForm(a) {
     if (a) { throwIf(await sb.from('athletes').update(row).eq('id', a.id)); await refresh('Saved'); return; }
     const initialBook = defaultBook() || null;
     const made = throwIf(await sb.from('athletes').insert({ ...row, book_id: initialBook, last_contacted_at: new Date().toISOString() }).select('id').single());
-    if (initialBook) throwIf(await sb.from('athlete_book_memberships').upsert({ athlete_id: made.id, book_id: initialBook }, { onConflict: 'athlete_id,book_id' }));
+    if (initialBook) throwIf(await sb.from('athlete_book_memberships').insert({ athlete_id: made.id, book_id: initialBook }));
     if (v.level === 'college') throwIf(await sb.from('portal_entries').insert({ athlete_id: made.id, from_school_id: row.current_school_id, stage: 'considering' }));
     await refresh(v.first + ' added');
     location.hash = 'a-' + made.id;
@@ -1863,7 +1863,7 @@ function bindView(view) {
   view.addEventListener('change', e => {
     const t = e.target;
     if (t.dataset.bmadd) { if (t.value) run(sb.from('book_members').insert({ book_id: t.dataset.bmadd, user_id: t.value }), pname(t.value) + ' added to ' + bookName(t.dataset.bmadd)); return; }
-    if (t.dataset.athletebookadd) { if (t.value) run(sb.from('athlete_book_memberships').upsert({ athlete_id: t.dataset.athletebookadd, book_id: t.value }, { onConflict: 'athlete_id,book_id' }), fullName(byId(t.dataset.athletebookadd)) + ' added to ' + bookName(t.value)); return; }
+    if (t.dataset.athletebookadd) { if (t.value) run(sb.from('athlete_book_memberships').insert({ athlete_id: t.dataset.athletebookadd, book_id: t.value }), fullName(byId(t.dataset.athletebookadd)) + ' added to ' + bookName(t.value)); return; }
     if (t.dataset.shareadd) { if (t.value) run(sb.from('athlete_shares').insert({ athlete_id: t.dataset.shareadd, user_id: t.value }), 'Shared with ' + pname(t.value)); return; }
     if (t.dataset.rstat) { const a = byId(t.dataset.rstat); if (a) { a.rstat = t.value || null; const o = (RSTAT[a.lvl] || []).find(x => x[0] === a.rstat); const lab = t.closest('.rstat'); if (lab && o) { lab.style.setProperty('--sc', o[2]); t.querySelector('option[value=""]')?.remove(); } run(sb.from('athletes').update({ roster_status: a.rstat }).eq('id', a.id), fullName(a) + ': ' + (o ? o[1].toLowerCase() : 'status cleared')); } return; }
     if (t.dataset.tcol) { const v = t.value.toUpperCase(), s = SCHOOLS.find(x => x.id === t.dataset.tsch); if (s && isHex(v)) { s[t.dataset.tcol] = v; if (t.dataset.tcol === 'color_secondary' && !isHex(s.color_primary)) s.color_primary = '#2A2A2E'; run(sb.from('schools').update({ color_primary: s.color_primary, color_secondary: s.color_secondary || null }).eq('id', s.id), s.name + ' colors saved'); } return; }
