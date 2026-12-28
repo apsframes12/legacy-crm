@@ -342,7 +342,7 @@ function sharePanel(a) {
   const athleteBooks = (a.books || []).map(id => BOOKS.find(b => b.id === id)).filter(Boolean);
   const shared = SHARES.filter(x => x.athlete_id === a.id).map(x => PEOPLE[x.user_id]).filter(Boolean);
   const can = team.filter(p => !shared.includes(p) && !athleteBooks.some(b => BMEM.some(m => m.book_id === b.id && m.user_id === p.id)));
-  const availableBooks = myBooks().filter(b => !(a.books || []).includes(b.id));
+  const availableBooks = (isAdmin() ? BOOKS : myBooks()).filter(b => !(a.books || []).includes(b.id));
   const memberships = athleteBooks.map(b => `<span class="pchip">${esc(b.name)}${isAdmin() ? `<button type="button" data-athletebookdel="${b.id}" data-abid="${a.id}" aria-label="Remove ${esc(fullName(a))} from ${esc(b.name)}" title="Remove from this list">×</button>` : ''}</span>`).join('') || '<span class="mono">No client list memberships</span>';
   return panel('Who sees ' + esc(a.first), '', `<div class="kv"><span>Client lists</span><span class="chipline">${memberships}</span></div>
     ${isAdmin() && availableBooks.length ? `<div class="kv"><span>Add to another list</span><span><select data-athletebookadd="${a.id}" aria-label="Add ${esc(fullName(a))} to another list"><option value="">Choose a list</option>${availableBooks.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select></span></div>` : ''}
@@ -1863,7 +1863,7 @@ function bindView(view) {
   view.addEventListener('change', e => {
     const t = e.target;
     if (t.dataset.bmadd) { if (t.value) run(sb.from('book_members').insert({ book_id: t.dataset.bmadd, user_id: t.value }), pname(t.value) + ' added to ' + bookName(t.dataset.bmadd)); return; }
-    if (t.dataset.athletebookadd) { if (t.value) run(sb.from('athlete_book_memberships').insert({ athlete_id: t.dataset.athletebookadd, book_id: t.value }), fullName(byId(t.dataset.athletebookadd)) + ' added to ' + bookName(t.value)); return; }
+    if (t.dataset.athletebookadd) { if (t.value) run(sb.rpc('add_athlete_to_book', { p_athlete_id: t.dataset.athletebookadd, p_book_id: t.value }), fullName(byId(t.dataset.athletebookadd)) + ' added to ' + bookName(t.value)); return; }
     if (t.dataset.shareadd) { if (t.value) run(sb.from('athlete_shares').insert({ athlete_id: t.dataset.shareadd, user_id: t.value }), 'Shared with ' + pname(t.value)); return; }
     if (t.dataset.rstat) { const a = byId(t.dataset.rstat); if (a) { a.rstat = t.value || null; const o = (RSTAT[a.lvl] || []).find(x => x[0] === a.rstat); const lab = t.closest('.rstat'); if (lab && o) { lab.style.setProperty('--sc', o[2]); t.querySelector('option[value=""]')?.remove(); } run(sb.from('athletes').update({ roster_status: a.rstat }).eq('id', a.id), fullName(a) + ': ' + (o ? o[1].toLowerCase() : 'status cleared')); } return; }
     if (t.dataset.tcol) { const v = t.value.toUpperCase(), s = SCHOOLS.find(x => x.id === t.dataset.tsch); if (s && isHex(v)) { s[t.dataset.tcol] = v; if (t.dataset.tcol === 'color_secondary' && !isHex(s.color_primary)) s.color_primary = '#2A2A2E'; run(sb.from('schools').update({ color_primary: s.color_primary, color_secondary: s.color_secondary || null }).eq('id', s.id), s.name + ' colors saved'); } return; }
