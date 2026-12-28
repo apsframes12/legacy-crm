@@ -41,7 +41,7 @@ const RCOL = { interest: 'var(--grey)', contact: 'var(--grey)', offer: 'var(--in
 const isVisit = s => s === 'official_visit' || s === 'unofficial_visit';
 const DKIND = { nil: 'NIL', endorsement: 'Endorsement', appearance: 'Appearance', social: 'Social', merch: 'Merch', camp: 'Camp', other: 'Other' };
 const KMAP = { portal_window: 'portal', visit: 'visit', meeting: 'meeting', signing_day: 'portal', deadline: 'portal', game: 'game', dead_period: 'other', quiet_period: 'other' };
-const KCOL = { portal: 'var(--lime)', visit: 'var(--amber)', game: 'var(--coral)', deal: 'var(--ink)', birthday: '#d9a6ff', meeting: 'var(--blue)', prospect: '#7fe0c8', other: 'var(--grey)' };
+const KCOL = { task: 'var(--neon)', portal: 'var(--lime)', visit: 'var(--amber)', game: 'var(--coral)', deal: 'var(--ink)', birthday: '#d9a6ff', meeting: 'var(--blue)', prospect: '#7fe0c8', other: 'var(--grey)' };
 const SEVC = { urgent: 'var(--red)', warning: 'var(--amber)', info: 'var(--blue)' };
 const SRC = { manual: 'Manual', quick_update: 'Quick update', assistant: 'Assistant', system: 'System' };
 const dealCol = s => s === 'active' || s === 'signed' ? 'var(--neon)' : s === 'completed' || s === 'lost' ? 'var(--grey)' : 'var(--amber)';
@@ -50,16 +50,20 @@ const dealCol = s => s === 'active' || s === 'signed' ? 'var(--neon)' : s === 'c
 let session = null, me = null;
 let PEOPLE = {}, A = [], SCHOOLS = [], TASKS = [], UPDATES = [], KEYDATES = [], ALERTS = [];
 let INTEL = [], PROSPECTS = [], CONTRACTS = [], QUEUE = [], MEDIA = [], PARTNERS = [];
-let BOOKS = [], BMEM = [], SHARES = [];
+let BOOKS = [], BMEM = [], SHARES = [], WAITING = [];
 let PCON = [], PINV = [], PLOG = [], PQS = [], QA = [], qaF = 'review';
-let vaultF = 'all', hlevel = 'all', tfilter = 'mine', ptab = 'overview', calMonth = 0, calTypes = null, rosterSort = 'priority';
+let calSeenTask = false, vaultF = 'all', hlevel = 'all', tfilter = 'mine', ptab = 'overview', calMonth = 0, calTypes = null, rosterSort = 'priority';
 const canMoney = () => !!me && (me.role === 'admin' || me.can_view_finances);
 const canPrivate = () => !!me && (me.role === 'admin' || me.can_view_private);
 const isAdmin = () => !!me && me.role === 'admin';
 const isStaff = () => !!me && ['admin', 'agent', 'intern'].includes(me.role);
 const byId = id => A.find(a => a.id === id);
 const fullName = a => a.first + ' ' + a.last;
-const pname = id => PEOPLE[id]?.name || 'Unassigned';
+const waitOf = id => String(id || '').startsWith('w:') ? WAITING.find(w => 'w:' + w.id === id) : null;
+const pname = id => PEOPLE[id]?.name || waitOf(id)?.full_name.split(/\s+/)[0] || 'Unassigned';
+// who a task is for: a teammate's profile id, or 'w:<id>' for a teammate who hasn't joined ARM yet
+const forCols = v => String(v || '').startsWith('w:') ? { assigned_to: null, waiting_for: v.slice(2) } : { assigned_to: v || null, waiting_for: null };
+const NEED_FOR = 'Unable to add task. Please add who the task is for.';
 
 /* ---------------- data ---------------- */
 async function load() {
@@ -96,6 +100,7 @@ async function load() {
   const stats = await q(sb.from('athlete_stats').select('*').order('season', { ascending: false }));
   const shots = await q(sb.from('athlete_photos').select('*').order('season', { ascending: false })).catch(() => []);
   BOOKS = await q(sb.from('books').select('*').order('created_at')).catch(() => []);
+  WAITING = await q(sb.from('team_waiting').select('*').is('claimed_by', null).order('created_at')).catch(() => []);
   BMEM = await q(sb.from('book_members').select('*')).catch(() => []);
   SHARES = await q(sb.from('athlete_shares').select('*')).catch(() => []);
   try { const td = iso(today()); DISMISS = (await q(sb.from('move_dismissals').select('athlete_id,move_key,kind,hide_until'))).filter(x => x.hide_until >= td); } catch (e) { DISMISS = []; console.warn('move_dismissals', e); }
@@ -147,7 +152,7 @@ async function load() {
     };
   });
   A.forEach(a => a.score = socialScore(a));
-  TASKS = tasks.map(t => ({ raw: t, id: t.id, t: t.title, a: t.athlete_id, all: !!t.for_everyone, who: t.assigned_to, due: offset(t.due_date), pri: t.priority, done: t.stage === 'done' }));
+  TASKS = tasks.map(t => ({ raw: t, id: t.id, t: t.title, a: t.athlete_id, all: !!t.for_everyone, who: t.assigned_to || (t.waiting_for ? 'w:' + t.waiting_for : null), by: t.created_by, due: offset(t.due_date), pri: t.priority, done: t.stage === 'done' }));
   UPDATES = updates.map(u => ({ raw: u, id: u.id, a: u.athlete_id, who: u.author_id, src: SRC[u.source] || u.source, text: u.body, at: u.created_at, cat: u.category, method: u.contact_method, h: Math.max(0, Math.floor((now - new Date(u.created_at)) / 36e5)) }));
   KEYDATES = keydates.map(k => ({ raw: k, id: k.id, t: k.title, k: KMAP[k.kind] || 'other', kind: k.kind, d: offset(k.starts_on), end: offset(k.ends_on), a: k.athlete_id }));
   if (canMoney()) A.forEach(a => a.deals.filter(d => (d.s === 'active' || d.s === 'signed') && d.end != null).forEach(d =>
@@ -368,7 +373,7 @@ function taskRow(t, showA = true) {
   const a = byId(t.a), late = !t.done && t.due != null && t.due < 0;
   return `<div class="row${t.done ? ' done' : ''}">
     <input type="checkbox" data-task="${t.id}" ${t.done ? 'checked' : ''} aria-label="Mark done: ${esc(t.t)}">
-    <div><p>${esc(t.t)}</p><small>${t.all ? '<span style="color:var(--lime)">everyone</span> · ' : ''}${esc(pname(t.who).toLowerCase())}${showA && a ? ' · ' + esc(fullName(a).toLowerCase()) : ''}${t.pri === 'high' || t.pri === 'urgent' ? ' · <span style="color:var(--red)">' + t.pri + '</span>' : ''}</small></div>
+    <div><p>${esc(t.t)}</p><small>${t.all ? '<span style="color:var(--lime)">everyone</span> · ' : ''}for ${esc(pname(t.who).toLowerCase())}${waitOf(t.who) ? ' (not on arm yet)' : ''}${t.by && t.by !== t.who ? ' · from ' + esc((t.by === me.id ? 'you' : pname(t.by)).toLowerCase()) : ''}${showA && a ? ' · ' + esc(fullName(a).toLowerCase()) : ''}${t.pri === 'high' || t.pri === 'urgent' ? ' · <span style="color:var(--red)">' + t.pri + '</span>' : ''}</small></div>
     <span class="due${late ? ' late' : ''}">${t.done ? 'done' : rel(t.due).toLowerCase()}<button class="ed" type="button" data-etask="${t.id}" aria-label="Edit task: ${esc(t.t)}" title="Edit">${PEN}</button></span></div>`;
 }
 const alertRow = x => `<div class="row"><span class="dot" style="background:${x.c}"></span><div><p><a href="${x.go}">${esc(x.p)}</a></p><small>${esc(x.s)}</small></div>${x.id ? `<button class="x" type="button" data-dismiss="${x.id}" aria-label="Dismiss">×</button>` : '<span></span>'}</div>`;
@@ -732,11 +737,11 @@ async function loadThumbs() {
 }
 
 function vTasks() {
-  const people = Object.values(PEOPLE).filter(p => ['admin', 'agent', 'intern'].includes(p.role));
+  const people = [...teamList(), ...WAITING.map(w => ({ id: 'w:' + w.id, name: w.full_name.split(/\s+/)[0] }))];
   const chips = [['mine', 'Mine'], ['all', 'Everyone'], ...people.map(p => [p.id, p.name]), ['done', 'Done']].map(([k, t]) =>
     `<button class="chip${tfilter === k ? ' on' : ''}" data-tf="${esc(k)}" type="button">${esc(t)}</button>`).join('');
   let list = TASKS.filter(t => tfilter === 'done' ? t.done : !t.done);
-  if (tfilter === 'mine') list = list.filter(t => t.who === me.id); else if (PEOPLE[tfilter]) list = list.filter(t => t.who === tfilter);
+  if (tfilter === 'mine') list = list.filter(t => t.who === me.id); else if (PEOPLE[tfilter] || waitOf(tfilter)) list = list.filter(t => t.who === tfilter);
   const groups = [['Overdue', list.filter(t => !t.done && t.due != null && t.due < 0)], ['Today', list.filter(t => !t.done && t.due === 0)], ['This week', list.filter(t => !t.done && t.due > 0 && t.due <= 7)], ['Later', list.filter(t => !t.done && (t.due == null || t.due > 7))], ['Finished', list.filter(t => t.done)]].filter(g => g[1].length);
   const open = TASKS.filter(t => !t.done), late = open.filter(t => t.due != null && t.due < 0).length;
   return `<div class="pagehead"><div><p class="kicker">${open.length} open across the team · <span style="color:${late ? 'var(--red)' : 'inherit'}">${late} overdue</span></p><h1>Tasks.</h1></div><div class="acts">${audBtn('What\'s overdue?', 'What\'s overdue?')}<button class="btn go" type="button" data-act="add-task">New task</button></div></div>
@@ -745,26 +750,28 @@ function vTasks() {
   <div class="dash">${groups.map(([g, l]) => panel(g === 'Overdue' ? '<span style="color:var(--red)">Overdue</span>' : g, `<span class="mono">${l.length}</span>`, l.sort((a, b) => (a.due ?? 999) - (b.due ?? 999)).map(t => taskRow(t)).join(''), 's12')).join('') || empty('No tasks here.')}</div>`;
 }
 
-const KLABEL = { portal: 'portal window', visit: 'college visit', game: 'game', deal: 'deal ends', birthday: 'birthday', meeting: 'meeting', prospect: 'prospect follow-up', other: 'other' };
+const KLABEL = { task: 'my tasks', portal: 'portal window', visit: 'college visit', game: 'game', deal: 'deal ends', birthday: 'birthday', meeting: 'meeting', prospect: 'prospect follow-up', other: 'other' };
 function vCalendar() {
   const types = Object.keys(KLABEL);
   if (!calTypes) calTypes = new Set(types);
   const base = today(); base.setDate(1); base.setMonth(base.getMonth() + calMonth);
   const y = base.getFullYear(), m = base.getMonth(), first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate();
-  const ev = KEYDATES.filter(k => k.d != null && calTypes.has(k.k));
+  if (!calSeenTask) { calTypes.add('task'); calSeenTask = true; }
+  const mine = TASKS.filter(t => !t.done && t.who === me.id && t.due != null).map(t => ({ t: t.t, k: 'task', kind: 'task', d: t.due, a: t.a, task: t.id }));
+  const ev = [...KEYDATES, ...mine].filter(k => k.d != null && calTypes.has(k.k));
   const cells = [];
   for (let i = 0; i < first; i++) cells.push('<div class="cd off"></div>');
   for (let dd = 1; dd <= days; dd++) {
     const off = Math.round((new Date(y, m, dd) - today()) / 864e5);
     const list = ev.filter(k => k.d === off || (k.kind === 'portal_window' && k.end != null && off > k.d && off <= k.end));
-    cells.push(`<div class="cd${off === 0 ? ' now' : ''}${off < 0 ? ' past' : ''}"><span class="cn">${dd}</span>${list.slice(0, 3).map(k => `<a class="ce" ${k.a ? `href="#a-${k.a}"` : ''} style="--c:${KCOL[k.k] || 'var(--grey)'}" title="${esc(k.t)}">${esc(k.t)}</a>`).join('')}${list.length > 3 ? `<span class="mono">+${list.length - 3} more</span>` : ''}</div>`);
+    cells.push(`<div class="cd${off === 0 ? ' now' : ''}${off < 0 ? ' past' : ''}"><span class="cn">${dd}</span>${list.slice(0, 3).map(k => `<a class="ce" ${k.task ? `href="javascript:void 0" data-etask="${k.task}"` : k.a ? `href="#a-${k.a}"` : ''} style="--c:${KCOL[k.k] || 'var(--grey)'}" title="${esc(k.t)}">${esc(k.t)}</a>`).join('')}${list.length > 3 ? `<span class="mono">+${list.length - 3} more</span>` : ''}</div>`);
   }
   const up = ev.filter(k => k.d >= 0).sort((a, b) => a.d - b.d).slice(0, 14);
-  return `<div class="pagehead"><div><p class="kicker">games, visits, portal windows, birthdays, deals and follow-ups</p><h1>The <em>calendar.</em></h1></div><div class="acts">${audBtn('What\'s this week?', 'What\'s this week?')}<button class="btn go" type="button" data-act="add-date">Add event</button></div></div>
+  return `<div class="pagehead"><div><p class="kicker">your tasks, games, visits, portal windows, birthdays, deals and follow-ups</p><h1>The <em>calendar.</em></h1></div><div class="acts">${audBtn('What\'s this week?', 'What\'s this week?')}<button class="btn go" type="button" data-act="add-date">Add event</button></div></div>
   <div class="chips">${types.map(t => `<button class="chip${calTypes.has(t) ? ' on' : ''}" data-ctype="${t}" type="button"><span class="dot" style="background:${KCOL[t]};margin-right:6px"></span>${KLABEL[t]}</button>`).join('')}</div>
   <div class="dash">
     ${panel(`${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][m]} <em>${y}</em>`, '<button class="btn sm" type="button" data-cal="-1">←</button><button class="btn sm" type="button" data-cal="0">Today</button><button class="btn sm" type="button" data-cal="1">→</button>', `<div class="cal"><div class="cw">${WK.map(w => `<span>${w.toLowerCase()}</span>`).join('')}</div><div class="cg">${cells.join('')}</div></div>`, 's8')}
-    ${panel('Coming up', '', up.map(k => `<div class="row"><span class="dot" style="background:${KCOL[k.k] || 'var(--grey)'}"></span><div><p>${k.a ? `<a href="#a-${k.a}">${esc(k.t)}</a>` : esc(k.t)}</p><small>${esc(KLABEL[k.k] || k.k)} · ${fmt(k.d).toLowerCase()}</small></div><span class="due">${rel(k.d).toLowerCase()}${k.id ? edBtn('data-ekd', k.id, 'Edit date: ' + k.t) : ''}</span></div>`).join('') || empty('Nothing coming up.'), 's4')}
+    ${panel('Coming up', '', up.map(k => `<div class="row"><span class="dot" style="background:${KCOL[k.k] || 'var(--grey)'}"></span><div><p>${k.task ? `<a href="javascript:void 0" data-etask="${k.task}">${esc(k.t)}</a>` : k.a ? `<a href="#a-${k.a}">${esc(k.t)}</a>` : esc(k.t)}</p><small>${esc(KLABEL[k.k] || k.k)} · ${fmt(k.d).toLowerCase()}</small></div><span class="due">${rel(k.d).toLowerCase()}${k.id ? edBtn('data-ekd', k.id, 'Edit date: ' + k.t) : ''}</span></div>`).join('') || empty('Nothing coming up.'), 's4')}
   </div>
   ${!canPrivate() ? '<p class="mono mt">birthdays show for people who can see private details.</p>' : ''}`;
 }
@@ -987,6 +994,8 @@ async function ask(text) {
   try {
     const r = await sb.functions.invoke('audible', { body: { message: text.slice(0, 1500), history, current_athlete_id: current()?.id || null } });
     if (!r.error && r.data?.reply) { reply = r.data.reply; if (r.data.actions?.length) refresh(); }
+    const td = !r.error && r.data?.task_drafts?.[0];
+    if (td) taskForm(td.athlete_id || null, null, { title: td.title, details: td.details || '', athlete: td.athlete_id || '', due: td.due_date || '', pri: td.priority || 'normal', who: td.who || '', source: 'assistant', msg: NEED_FOR });
   } catch (e) { /* use the built-in answer */ }
   audBusy = false;
   CHAT.splice(CHAT.indexOf(wait), 1);
@@ -1105,7 +1114,7 @@ function openForm(title, fields, onSubmit, saveLabel = 'Save', extra = null) {
   $('formerr').textContent = '';
   $('formfields').innerHTML = fields.map(f => {
     const id = 'f_' + f.id, wide = f.wide || f.type === 'textarea' ? ' wide' : '';
-    if (f.type === 'note') return `<p class="field fnote wide">${esc(f.value || '')}</p>`;
+    if (f.type === 'note') return `<p class="field fnote wide${f.warn ? ' warn' : ''}"${f.warn ? ' role="alert"' : ''}>${esc(f.value || '')}</p>`;
     if (f.type === 'checkbox') return `<div class="field check${wide}"><input type="checkbox" id="${id}" ${f.value ? 'checked' : ''}><label for="${id}">${esc(f.label)}</label></div>`;
     if (f.type === 'select') return `<div class="field${wide}"><label for="${id}">${esc(f.label)}</label><select id="${id}">${f.options.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(f.value ?? '') ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></div>`;
     if (f.type === 'textarea') return `<div class="field${wide}"><label for="${id}">${esc(f.label)}</label><textarea id="${id}">${esc(f.value ?? '')}</textarea></div>`;
@@ -1115,7 +1124,7 @@ function openForm(title, fields, onSubmit, saveLabel = 'Save', extra = null) {
     const v = {};
     fields.filter(f => f.type !== 'note').forEach(f => { const el = $('f_' + f.id); v[f.id] = f.type === 'checkbox' ? el.checked : el.value.trim(); });
     const missing = fields.find(f => f.req && !v[f.id]);
-    if (missing) { $('formerr').textContent = missing.label + ' is required.'; return; }
+    if (missing) { $('formerr').textContent = missing.reqMsg || missing.label + ' is required.'; return; }
     $('saveform').disabled = true;
     try { const ok = await onSubmit(v); if (ok !== false) $('formdlg').close(); }
     catch (e) { $('formerr').textContent = e.message || String(e); }
@@ -1377,20 +1386,31 @@ function athleteForm(a) {
       await refresh(fullName(a) + ' deleted');
     }) : null);
 }
-function taskForm(athleteId, t) {
-  const r = t?.raw || {};
+const teamList = () => Object.values(PEOPLE).filter(p => ['admin', 'agent', 'intern'].includes(p.role));
+function forOpts(cur) {
+  const team = teamList().sort((x, y) => (y.id === me.id) - (x.id === me.id) || (x.full_name || '').localeCompare(y.full_name || ''));
+  const o = [['', 'Pick who this is for'], ...team.map(p => [p.id, (p.full_name || p.name) + (p.id === me.id ? ' (you)' : '')]), ...WAITING.map(w => ['w:' + w.id, w.full_name + ' (not on ARM yet)'])];
+  if (cur && !o.some(x => x[0] === cur)) o.push([cur, pname(cur)]);
+  return o;
+}
+// pre: { title, details, athlete, due, pri, who, msg, source } fills a new task (from Audible, a quick update or a suggested move)
+function taskForm(athleteId, t, pre = {}) {
+  const r = t?.raw || {}, cur = t ? t.who || '' : pre.who || '';
   openForm(t ? 'Edit task' : 'New task', [
-    { id: 'title', label: 'Task', req: true, wide: true, value: r.title },
-    { id: 'who', label: 'Assign to', type: 'select', value: t ? r.assigned_to || '' : me.id, options: peopleOpts() },
-    { id: 'athlete', label: 'Athlete', type: 'select', value: t ? r.athlete_id || '' : athleteId || '', options: athleteOpts() },
-    { id: 'due', label: 'Due', type: 'date', value: t ? r.due_date || '' : iso(D(1)) },
-    { id: 'pri', label: 'Priority', type: 'select', value: r.priority || 'normal', options: [['low', 'Low'], ['normal', 'Normal'], ['high', 'High'], ['urgent', 'Urgent']] },
-    { id: 'details', label: 'Details', type: 'textarea', value: r.details },
+    ...(pre.msg ? [{ id: 'msg', type: 'note', warn: true, value: pre.msg }] : []),
+    { id: 'title', label: 'Task', req: true, wide: true, value: t ? r.title : pre.title },
+    { id: 'who', label: 'For', type: 'select', req: true, reqMsg: NEED_FOR, value: cur, options: forOpts(cur) },
+    { id: 'athlete', label: 'Athlete', type: 'select', value: t ? r.athlete_id || '' : pre.athlete || athleteId || '', options: athleteOpts() },
+    { id: 'due', label: 'Due', type: 'date', value: t ? r.due_date || '' : pre.due || iso(D(1)) },
+    { id: 'pri', label: 'Priority', type: 'select', value: t ? r.priority || 'normal' : pre.pri || 'normal', options: [['low', 'Low'], ['normal', 'Normal'], ['high', 'High'], ['urgent', 'Urgent']] },
+    { id: 'details', label: 'Details', type: 'textarea', value: t ? r.details : pre.details },
     { id: 'everyone', label: 'Show this task to everyone on the team', type: 'checkbox', wide: true, value: r.for_everyone }
   ], async v => {
-    if (t) { throwIf(await sb.from('tasks').update({ title: v.title, assigned_to: v.who || null, athlete_id: v.athlete || null, due_date: v.due || null, priority: v.pri, details: v.details || null, for_everyone: !!v.everyone }).eq('id', t.id)); await refresh('Task saved'); return; }
-    throwIf(await sb.from('tasks').insert({ title: v.title, assigned_to: v.who || null, athlete_id: v.athlete || null, due_date: v.due || null, priority: v.pri, details: v.details || null, created_by: me.id, for_everyone: !!v.everyone }));
-    await refresh('Task added' + (v.who && v.who !== me.id ? ' for ' + pname(v.who) : ''));
+    if (!v.who) throw new Error(NEED_FOR);
+    const row = { title: v.title, ...forCols(v.who), athlete_id: v.athlete || null, due_date: v.due || null, priority: v.pri, details: v.details || null, for_everyone: !!v.everyone };
+    if (t) { throwIf(await sb.from('tasks').update(row).eq('id', t.id)); await refresh('Task saved'); return; }
+    throwIf(await sb.from('tasks').insert({ ...row, created_by: me.id, source: pre.source || 'manual' }));
+    await refresh('Task added' + (v.who !== me.id ? ' for ' + pname(v.who) : ''));
   }, 'Save', t && isAdmin() ? delBtn('Delete task', 'Delete this task?', '"' + r.title + '" comes off everyone\'s list for good.', 'Yes, delete this task', async () => {
     throwIf(await sb.from('tasks').delete().eq('id', t.id)); await refresh('Task deleted');
   }) : null);
@@ -1784,7 +1804,7 @@ function bindView(view) {
     if ((el = g('[data-pupload]'))) { const a = A.find(x => x.id === el.dataset.pupload); if (a) uploadMedia(a, true); return; }
     if ((el = g('[data-mnow]'))) { const m = MOVES[+el.dataset.mnow]; if (m) { el.disabled = true; run(sb.from('move_dismissals').insert({ athlete_id: m.a, move_key: moveKey(m), kind: 'snooze', hide_until: iso(D(7)) }), 'Hidden for a week'); } return; }
     if ((el = g('[data-mdone]'))) { const m = MOVES[+el.dataset.mdone]; if (m) { el.disabled = true; moveDone(m); } return; }
-    if ((el = g('[data-move]'))) { const m = MOVES[+el.dataset.move]; if (m) { el.disabled = true; const a = byId(m.a); run(sb.from('tasks').insert({ title: m.p, athlete_id: m.a, assigned_to: me.id, created_by: me.id, due_date: iso(D(m.due)), source: 'system' }), 'Task added'); } return; }
+    if ((el = g('[data-move]'))) { const m = MOVES[+el.dataset.move]; if (m) taskForm(m.a, null, { title: m.p, athlete: m.a, due: iso(D(m.due)), source: 'system' }); return; }
     if ((el = g('[data-dismiss]'))) { run(sb.from('alerts').update({ dismissed_at: new Date().toISOString() }).eq('id', el.dataset.dismiss), 'Dismissed'); return; }
     if ((el = g('tr[data-go]'))) location.hash = el.dataset.go;
   });
@@ -1838,6 +1858,12 @@ function teamNames() {
     if (parts[0] === 'harshit') alts.push('hershey');
     alts.filter(Boolean).forEach(n => out.push([n, p.id]));
   });
+  WAITING.forEach(w => {
+    const parts = w.full_name.toLowerCase().split(/\s+/).filter(Boolean);
+    if (out.some(x => x[0] === parts.join(' '))) return;
+    [parts.join(' '), parts[0], parts.length > 1 ? 'mr ' + parts[parts.length - 1] : null, parts.length > 1 ? parts[parts.length - 1] : null, parts[0] === 'harshit' ? 'hershey' : null]
+      .filter(Boolean).forEach(n => { if (!out.some(x => x[0] === n)) out.push([n, 'w:' + w.id]); });
+  });
   return out.sort((a, b) => b[0].length - a[0].length);
 }
 const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1859,11 +1885,11 @@ function readNote() {
   const visitSchool = visitDay ? ((updS.match(/\b(?:at|to)\s+([A-Z][\w&]*(?:\s+[A-Z][\w&]*)*)/) || [])[1] || '').replace(/\s*\b(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\b.*$/, '').trim() || null : null;
   let title = taskS ? taskS.replace(new RegExp('^(' + team + ')[,:]?\\s*(needs to|should|can you|please|to)?\\s*', 'i'), '').replace(/\s*\b(by|before|on)?\s*(today|tomorrow|(mon|tues|wednes|thurs|fri|satur|sun)day)\.?$/i, '').replace(/[.!]$/, '') : '';
   if (title) title = title[0].toUpperCase() + title.slice(1);
-  draft = { raw: $('logtext').value.trim(), a, upd: updS, cat, task: taskS ? { t: title, who: who || me.id, due: due ? due.n : 3, guessed: !due } : null, visit: visitDay && a ? { d: visitDay.n, school: visitSchool } : null };
+  draft = { raw: $('logtext').value.trim(), a, upd: updS, cat, task: taskS ? { t: title, who, due: due ? due.n : 3, guessed: !due } : null, visit: visitDay && a ? { d: visitDay.n, school: visitSchool } : null };
   $('parsed').innerHTML = `
     <div class="pi"><span>Athlete</span><div>${a ? esc(fullName(a)) : '<span style="color:var(--red)">No athlete found. It will be saved for review.</span>'}</div></div>
     ${updS ? `<div class="pi"><span>Update</span><div>${esc(updS)} <small class="sample">· ${cap(cat)}</small></div></div>` : ''}
-    ${draft.task ? `<div class="pi"><span>New task</span><div>${esc(draft.task.t)}<br><small class="sample">For ${esc(pname(draft.task.who))} · due ${rel(draft.task.due)}${draft.task.guessed ? ' (no date given, so 3 days out)' : ''}</small></div></div>` : ''}
+    ${draft.task ? `<div class="pi"><span>New task</span><div>${esc(draft.task.t)}<br><small class="sample">${draft.task.who ? 'For ' + esc(pname(draft.task.who)) : '<span style="color:var(--red)">No one named, so you\'ll pick who it\'s for next</span>'} · due ${rel(draft.task.due)}${draft.task.guessed ? ' (no date given, so 3 days out)' : ''}</small></div></div>` : ''}
     ${draft.visit ? `<div class="pi"><span>Key date</span><div>${esc(a.first)}'s visit${draft.visit.school ? ' to ' + esc(draft.visit.school) : ''} on ${rel(draft.visit.d)} goes on Key dates</div></div>` : ''}`;
   $('parsed').style.display = 'block';
   $('filelog').disabled = false;
@@ -1880,11 +1906,12 @@ $('filelog').onclick = async () => {
       $('logdlg').close(); await refresh('Saved for review. Add the athlete\'s name to file it.'); return;
     }
     if (d.upd) throwIf(await sb.from('updates').insert({ athlete_id: d.a.id, author_id: me.id, source: 'quick_update', category: d.cat, body: d.upd }));
-    if (d.task) throwIf(await sb.from('tasks').insert({ title: d.task.t, athlete_id: d.a.id, assigned_to: d.task.who, created_by: me.id, due_date: iso(D(d.task.due)), source: 'quick_update' }));
+    if (d.task && d.task.who) throwIf(await sb.from('tasks').insert({ title: d.task.t, athlete_id: d.a.id, ...forCols(d.task.who), created_by: me.id, due_date: iso(D(d.task.due)), source: 'quick_update' }));
     if (d.visit) throwIf(await sb.from('key_dates').insert({ title: fullName(d.a) + ' visit' + (d.visit.school ? ' · ' + d.visit.school : ''), kind: 'visit', starts_on: iso(D(d.visit.d)), athlete_id: d.a.id }));
     throwIf(await sb.from('inbox').insert({ raw_text: d.raw, submitted_by: me.id, status: 'processed', processed_at: new Date().toISOString(), result: { athlete: d.a.id, update: !!d.upd, task: d.task, visit: d.visit } }));
     $('logdlg').close();
-    await refresh('Filed for ' + d.a.first + (d.task ? ' · task for ' + pname(d.task.who) : ''));
+    await refresh('Filed for ' + d.a.first + (d.task && d.task.who ? ' · task for ' + pname(d.task.who) : ''));
+    if (d.task && !d.task.who) taskForm(d.a.id, null, { title: d.task.t, athlete: d.a.id, due: iso(D(d.task.due)), source: 'quick_update', msg: NEED_FOR });
   } catch (e) { fail(e); $('filelog').disabled = false; }
 };
 
