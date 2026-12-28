@@ -56,8 +56,8 @@ const TOOLS = [{ functionDeclarations: [
   { name: 'add_task', description: 'Add a to-do for someone on the team.', parameters: { type: 'OBJECT', properties: {
     title: { type: 'STRING' }, due_date: { type: 'STRING', description: 'YYYY-MM-DD' }, athlete_id: { type: 'STRING' },
     assignee: { type: 'STRING', description: 'Who the task is for: a team member name, or "me" if the person asking said it is for themselves. Leave out when the message does not say who.' }, priority: { type: 'STRING', enum: ['low', 'normal', 'high', 'urgent'] }, details: { type: 'STRING' } }, required: ['title'] } },
-  { name: 'set_roster_status', description: "Change a player's roster status. College: portal (entered transfer portal), cruising, developing, poor_fit. High school: committed, recruiting, offered.", parameters: { type: 'OBJECT', properties: {
-    athlete_id: { type: 'STRING' }, status: { type: 'STRING', enum: ['portal', 'cruising', 'developing', 'poor_fit', 'committed', 'recruiting', 'offered'] } }, required: ['athlete_id', 'status'] } }
+  { name: 'set_roster_status', description: "Change a player's roster status. College: portal (entered transfer portal), considering_portal (thinking about entering the portal), cruising, developing, poor_fit. High school: committed, recruiting, offered.", parameters: { type: 'OBJECT', properties: {
+    athlete_id: { type: 'STRING' }, status: { type: 'STRING', enum: ['portal', 'considering_portal', 'cruising', 'developing', 'poor_fit', 'committed', 'recruiting', 'offered'] } }, required: ['athlete_id', 'status'] } }
 ] }];
 
 const isDate = (d: unknown) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d));
@@ -123,10 +123,10 @@ async function act(sb: any, me: any, ath: any[], name: string, a: any, drafts: a
     return `Added the task "${title}" for ${label}${isDate(a.due_date) ? ', due ' + niceDate(a.due_date) : ''}.`;
   }
   if (name === 'set_roster_status') {
-    const x = need(a.athlete_id); const okSet = x.level === 'college' ? ['portal', 'cruising', 'developing', 'poor_fit'] : x.level === 'high_school' ? ['committed', 'recruiting', 'offered'] : [];
+    const x = need(a.athlete_id); const okSet = x.level === 'college' ? ['portal', 'considering_portal', 'cruising', 'developing', 'poor_fit'] : x.level === 'high_school' ? ['committed', 'recruiting', 'offered'] : [];
     if (!okSet.includes(a.status)) throw new Error(`${a.status} isn't a status for ${nm(x)}. Use one of: ${okSet.join(', ') || 'none'}`);
     ok(await sb.from('athletes').update({ roster_status: a.status }).eq('id', x.id));
-    return `Set ${nm(x)} to ${({ portal: 'entered transfer portal', poor_fit: 'poor fit school' } as any)[a.status] || a.status}.`;
+    return `Set ${nm(x)} to ${({ portal: 'entered transfer portal', considering_portal: 'considering the portal', poor_fit: 'poor fit school' } as any)[a.status] || a.status}.`;
   }
   throw new Error('Unknown action');
 }

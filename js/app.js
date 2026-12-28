@@ -555,7 +555,7 @@ function vPortal() {
 
 // Roster status (Avy's list) and the team's shared priority order.
 const RSTAT = {
-  college: [['portal', 'Entered transfer portal', 'var(--lime)'], ['cruising', 'Cruising', 'var(--blue)'], ['developing', 'Developing', 'var(--amber)'], ['poor_fit', 'Poor fit school', 'var(--red)']],
+  college: [['portal', 'Entered transfer portal', 'var(--lime)'], ['considering_portal', 'Considering portal', '#d9a6ff'], ['cruising', 'Cruising', 'var(--blue)'], ['developing', 'Developing', 'var(--amber)'], ['poor_fit', 'Poor fit school', 'var(--red)']],
   hs: [['committed', 'Committed', 'var(--neon)'], ['recruiting', 'Recruiting', 'var(--blue)'], ['offered', 'Offered', 'var(--amber)']]
 };
 const byPrio = (x, y) => (x.prio ?? 1e6) - (y.prio ?? 1e6) || x.last.localeCompare(y.last);
