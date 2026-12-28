@@ -912,7 +912,7 @@ function portalOfferTable(a, offers) {
    <div><span class="mono">Scholarship</span><b>${esc(selected.scholarship_status || 'Unknown')}</b></div>
    <div><span class="mono">Expected role</span><b>${esc(selected.expected_role || 'Undetermined')}</b></div>
    <div><span class="mono">Offer status</span><b>${esc(selected.offer_status || 'Active')}</b></div>
-   <div><span class="mono">Offer date</span><b>${selected.offer_date ? fmtDate(selected.offer_date) : 'Not recorded'}</b></div>
+   <div><span class="mono">Offer date</span><b>${selected.offer_date ? new Date(selected.offer_date + 'T00:00:00').toLocaleDateString() : 'Not recorded'}</b></div>
    ${selected.coach_name ? `<div><span class="mono">Coach</span><b>${esc(selected.coach_name)}</b></div>` : ''}
    ${selected.notes ? `<p>${esc(selected.notes)}</p>` : ''}
    <div class="offer-hat-actions">${edBtn('data-eoffer', selected.id, 'Edit offer')} <button class="link" type="button" data-offer-follow="${selected.id}">Create follow-up task</button></div>
@@ -1779,7 +1779,7 @@ function bindView(view) {
     if ((el = g('[data-tf]'))) { tfilter = el.dataset.tf; render(); return; }
     if ((el = g('[data-tab]'))) { ptab = el.dataset.tab; render(); return; }
     if ((el = g('[data-bmdel]'))) { run(sb.from('book_members').delete().eq('book_id', el.dataset.bid).eq('user_id', el.dataset.bmdel), pname(el.dataset.bmdel) + ' taken off ' + bookName(el.dataset.bid)); return; }
-    if ((el = g('[data-athletebookdel]'))) { const bid = el.dataset.athletebookdel, aid = el.dataset.abid, listName = bookName(bid); if (!confirm('Remove ' + fullName(byId(aid)) + ' from ' + listName + '? This will not delete the athlete or remove them from any other list.')) return; (async () => { try { throwIf(await sb.from('athlete_book_memberships').delete().eq('athlete_id', aid).eq('book_id', bid)); const remaining = throwIf(await sb.from('athlete_book_memberships').select('book_id').eq('athlete_id', aid)); const current = byId(aid)?.raw?.book_id; if (current === bid) throwIf(await sb.from('athletes').update({ book_id: remaining[0]?.book_id || null }).eq('id', aid)); await refresh('Removed from ' + listName); } catch (e) { fail(e, 'Could not remove athlete from list'); } })(); return; }
+    if ((el = g('[data-athletebookdel]'))) { const bid = el.dataset.athletebookdel, aid = el.dataset.abid, listName = bookName(bid); if (!confirm('Remove ' + fullName(byId(aid)) + ' from ' + listName + '? This will not delete the athlete or remove them from any other list.')) return; run(sb.rpc('remove_athlete_from_book', { p_athlete_id: aid, p_book_id: bid }), 'Removed from ' + listName); return; }
     if ((el = g('[data-offer-hat]'))) { selectedPortalOffer = selectedPortalOffer === el.dataset.offerHat ? null : el.dataset.offerHat; render(); return; }
     if ((el = g('[data-sharedel]'))) { run(sb.from('athlete_shares').delete().eq('athlete_id', el.dataset.said).eq('user_id', el.dataset.sharedel), 'Stopped sharing with ' + pname(el.dataset.sharedel)); return; }
     if ((el = g('[data-rmove]'))) { moveRoster(el.dataset.rmove, +el.dataset.dir); return; }
