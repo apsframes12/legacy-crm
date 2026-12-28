@@ -53,6 +53,7 @@ let INTEL = [], PROSPECTS = [], CONTRACTS = [], QUEUE = [], MEDIA = [], PARTNERS
 let BOOKS = [], BMEM = [], SHARES = [], WAITING = [];
 let PCON = [], PINV = [], PLOG = [], PQS = [], QA = [], qaF = 'review';
 let calSeenTask = false, vaultF = 'all', hlevel = 'all', tfilter = 'mine', ptab = 'overview', calMonth = 0, calTypes = null, rosterSort = 'priority';
+let rosterSaving = false;
 const canMoney = () => !!me && (me.role === 'admin' || me.can_view_finances);
 const canPrivate = () => !!me && (me.role === 'admin' || me.can_view_private);
 const isAdmin = () => !!me && me.role === 'admin';
@@ -567,15 +568,41 @@ function rstatCell(a) {
   return `<label class="rstat rowctl" style="--sc:${cur ? cur[2] : 'var(--dim)'}"><i></i><select data-rstat="${a.id}" aria-label="Status for ${esc(fullName(a))}">${cur ? '' : '<option value="" selected>Set status</option>'}${opts.map(([k, t]) => `<option value="${k}"${k === a.rstat ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
 }
 async function moveRoster(id, dir) {
-  const shown = A.filter(a => hlevel === 'all' || a.lvl === hlevel).sort(byPrio), i = shown.findIndex(a => a.id === id), j = i + dir;
-  if (i < 0 || j < 0 || j >= shown.length) return;
-  const all = [...A].sort(byPrio), ai = all.indexOf(shown[i]), aj = all.indexOf(shown[j]);
-  [all[ai], all[aj]] = [all[aj], all[ai]];
-  const changed = all.map((a, k) => ({ a, n: k + 1 })).filter(x => x.a.prio !== x.n);
+  // Reorder only the visible group, preserving the positions occupied by hidden groups.
+  // This prevents filtered rosters from jumping over athletes that are not on screen.
+  if (rosterSaving || ![-1, 1].includes(dir)) return;
+  const visible = A.filter(a => hlevel === 'all' || a.lvl === hlevel).sort(byPrio);
+  const from = visible.findIndex(a => a.id === id), to = from + dir;
+  if (from < 0 || to < 0 || to >= visible.length) return;
+
+  const ordered = [...A].sort(byPrio);
+  const visibleIds = new Set(visible.map(a => a.id));
+  const slots = ordered.map((a, i) => visibleIds.has(a.id) ? i : -1).filter(i => i >= 0);
+  const reordered = [...visible];
+  [reordered[from], reordered[to]] = [reordered[to], reordered[from]];
+  slots.forEach((slot, i) => { ordered[slot] = reordered[i]; });
+
+  const changed = ordered.map((a, i) => ({ a, n: i + 1 })).filter(x => x.a.prio !== x.n);
+  if (!changed.length) return;
+  const previous = changed.map(x => ({ a: x.a, prio: x.a.prio }));
+  rosterSaving = true;
   changed.forEach(x => { x.a.prio = x.n; });
-  rosterSort = 'priority'; render();
-  const rs = await Promise.all(changed.map(x => sb.from('athletes').update({ priority: x.n }).eq('id', x.a.id)));
-  const bad = rs.find(r => r.error); if (bad) { fail(bad.error); refresh(); }
+  rosterSort = 'priority';
+  render();
+  try {
+    const results = await Promise.all(changed.map(x =>
+      sb.from('athletes').update({ priority: x.n }).eq('id', x.a.id)
+    ));
+    const failed = results.find(r => r.error);
+    if (failed) throw failed.error;
+  } catch (e) {
+    previous.forEach(x => { x.a.prio = x.prio; });
+    fail(e, 'Could not save roster order');
+    await refresh();
+  } finally {
+    rosterSaving = false;
+    render();
+  }
 }
 function vAthletes() {
   const list = A.filter(a => hlevel === 'all' || a.lvl === hlevel);
@@ -599,7 +626,7 @@ function vAthletes() {
       <td>${a.lvl === 'hs' ? 'HS' + (a.cls ? ' · ' + a.cls : '') : a.lvl === 'pro' ? 'Pro' : 'College' + (a.elig != null ? ' · ' + yrs(a.elig) : '')}</td><td>${esc(a.school)}</td><td>${status}</td>
       <td>${a.score ? `<span class="score">${a.score.score}</span> <span class="mono">${kfmt(a.score.followers)}</span>` : '<span class="mono">–</span>'}</td>
       <td style="color:${quiet(a) ? 'var(--red)' : 'inherit'}">${contactTxt(a)}</td><td class="mono">${TASKS.filter(t => !t.done && t.a === a.id).length}</td>
-      <td class="prio"><div class="rowctl arrows"><span class="mono">${rosterSort === 'priority' ? idx + 1 : ''}</span><button type="button" class="arw" data-rmove="${a.id}" data-dir="-1" aria-label="Move ${esc(fullName(a))} up"${up || rosterSort !== 'priority' ? '' : ' disabled'}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="arw" data-rmove="${a.id}" data-dir="1" aria-label="Move ${esc(fullName(a))} down"${down || rosterSort !== 'priority' ? '' : ' disabled'}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></td></tr>`;
+      <td class="prio"><div class="rowctl arrows"><span class="mono">${rosterSort === 'priority' ? idx + 1 : ''}</span><button type="button" class="arw" data-rmove="${a.id}" data-dir="-1" aria-label="Move ${esc(fullName(a))} up"${rosterSaving || up || rosterSort !== 'priority' ? ' disabled' : ''}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="arw" data-rmove="${a.id}" data-dir="1" aria-label="Move ${esc(fullName(a))} down"${rosterSaving || down || rosterSort !== 'priority' ? ' disabled' : ''}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></td></tr>`;
   }).join('')}</tbody></table></div></div>` : empty('No athletes yet. Add your first one.')}</div>`;
 }
 
