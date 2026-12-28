@@ -754,7 +754,7 @@ function vTasks() {
   <div class="dash">${groups.map(([g, l]) => panel(g === 'Overdue' ? '<span style="color:var(--red)">Overdue</span>' : g, `<span class="mono">${l.length}</span>`, l.sort((a, b) => (a.due ?? 999) - (b.due ?? 999)).map(t => taskRow(t)).join(''), 's12')).join('') || empty('No tasks here.')}</div>`;
 }
 
-const KLABEL = { task: 'my tasks', portal: 'portal window', visit: 'college visit', game: 'game', deal: 'deal ends', birthday: 'birthday', meeting: 'meeting', prospect: 'prospect follow-up', other: 'other' };
+const KLABEL = { task: 'team tasks', portal: 'portal window', visit: 'college visit', game: 'game', deal: 'deal ends', birthday: 'birthday', meeting: 'meeting', prospect: 'prospect follow-up', other: 'other' };
 function vCalendar() {
   const types = Object.keys(KLABEL);
   if (!calTypes) calTypes = new Set(types);
@@ -771,7 +771,7 @@ function vCalendar() {
     cells.push(`<div class="cd${off === 0 ? ' now' : ''}${off < 0 ? ' past' : ''}"><span class="cn">${dd}</span>${list.slice(0, 3).map(k => `<a class="ce" ${k.task ? `href="javascript:void 0" data-etask="${k.task}"` : k.a ? `href="#a-${k.a}"` : ''} style="--c:${KCOL[k.k] || 'var(--grey)'}" title="${esc(k.t)}">${esc(k.t)}</a>`).join('')}${list.length > 3 ? `<span class="mono">+${list.length - 3} more</span>` : ''}</div>`);
   }
   const up = ev.filter(k => k.d >= 0).sort((a, b) => a.d - b.d).slice(0, 14);
-  return `<div class="pagehead"><div><p class="kicker">your tasks, games, visits, portal windows, birthdays, deals and follow-ups</p><h1>The <em>calendar.</em></h1></div><div class="acts">${audBtn('What\'s this week?', 'What\'s this week?')}<button class="btn go" type="button" data-act="add-date">Add event</button></div></div>
+  return `<div class="pagehead"><div><p class="kicker">team tasks, games, visits, portal windows, birthdays, deals and follow-ups</p><h1>The <em>calendar.</em></h1></div><div class="acts">${audBtn('What\'s this week?', 'What\'s this week?')}<button class="btn go" type="button" data-act="add-date">Add event</button></div></div>
   <div class="chips">${types.map(t => `<button class="chip${calTypes.has(t) ? ' on' : ''}" data-ctype="${t}" type="button"><span class="dot" style="background:${KCOL[t]};margin-right:6px"></span>${KLABEL[t]}</button>`).join('')}</div>
   <div class="dash">
     ${panel(`${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][m]} <em>${y}</em>`, '<button class="btn sm" type="button" data-cal="-1">←</button><button class="btn sm" type="button" data-cal="0">Today</button><button class="btn sm" type="button" data-cal="1">→</button>', `<div class="cal"><div class="cw">${WK.map(w => `<span>${w.toLowerCase()}</span>`).join('')}</div><div class="cg">${cells.join('')}</div></div>`, 's8')}
