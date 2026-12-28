@@ -228,6 +228,12 @@ dialog .x:hover{background:var(--hover)}
 .field.check{grid-template-columns:auto 1fr;align-items:center;gap:10px}
 .field.check input{width:18px;height:18px;min-height:0;accent-color:var(--lime)}
 .field.check label{font-family:var(--sans);font-size:14px;color:var(--mute)}
+.field.checks{border:0;margin:0;padding:0;min-width:0}
+.field.checks legend{font-family:var(--mono);font-size:11.5px;color:var(--dim);padding:0;margin-bottom:6px}
+.chkgrid{display:flex;flex-wrap:wrap;gap:8px}
+.chk{display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border:1px solid var(--line2);border-radius:999px;background:var(--bg2);cursor:pointer;font-size:14px;color:var(--mute)}
+.chk input{width:16px;height:16px;min-height:0;accent-color:var(--lime);margin:0}
+.chk:has(input:checked){border-color:var(--lime);color:var(--ink)}
 .formgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .formgrid .wide{grid-column:1/-1}
 .err{color:var(--red);font-size:14px;min-height:1.2em;margin:0}
