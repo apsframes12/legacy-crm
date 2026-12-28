@@ -26,6 +26,38 @@ as $function$
   );
 $function$;
 
+create or replace function public.add_athlete_to_book(p_athlete_id uuid, p_book_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $function$
+begin
+  if auth.uid() is null or not public.is_team_member() then
+    raise exception 'Not authorized';
+  end if;
+  if not public.can_see_athlete(p_athlete_id) then
+    raise exception 'Not authorized to manage this athlete';
+  end if;
+  if not public.is_admin() and not public.can_see_book(p_book_id) then
+    raise exception 'Not authorized to manage this client list';
+  end if;
+  if not exists (select 1 from public.books where id = p_book_id) then
+    raise exception 'Client list not found';
+  end if;
+
+  insert into public.athlete_book_memberships (athlete_id, book_id)
+  values (p_athlete_id, p_book_id)
+  on conflict (athlete_id, book_id) do nothing;
+
+  update public.athletes
+  set book_id = p_book_id
+  where id = p_athlete_id and book_id is null;
+
+  return true;
+end;
+$function$;
+
 create or replace function public.remove_athlete_from_book(p_athlete_id uuid, p_book_id uuid)
 returns boolean
 language plpgsql
@@ -39,8 +71,11 @@ begin
   if v_user is null or not public.is_team_member() then
     raise exception 'Not authorized';
   end if;
-  if not public.can_see_athlete(p_athlete_id) or not public.can_see_book(p_book_id) then
-    raise exception 'Not authorized to manage this athlete list';
+  if not public.can_see_athlete(p_athlete_id) then
+    raise exception 'Not authorized to manage this athlete';
+  end if;
+  if not public.is_admin() and not public.can_see_book(p_book_id) then
+    raise exception 'Not authorized to manage this client list';
   end if;
   if not exists (
     select 1 from public.athlete_book_memberships
@@ -66,6 +101,8 @@ begin
 end;
 $function$;
 
+revoke execute on function public.add_athlete_to_book(uuid, uuid) from anon, public;
+grant execute on function public.add_athlete_to_book(uuid, uuid) to authenticated;
 revoke execute on function public.remove_athlete_from_book(uuid, uuid) from anon, public;
 grant execute on function public.remove_athlete_from_book(uuid, uuid) to authenticated;
 revoke execute on function public.can_see_athlete_for(uuid, uuid) from anon, authenticated, public;
