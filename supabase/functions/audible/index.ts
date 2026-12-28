@@ -105,12 +105,12 @@ async function act(sb: any, me: any, ath: any[], name: string, a: any, drafts: a
     if (parts.length) {
       const fits = (q: string, full: string) => (full || '').toLowerCase().split(/\s+/).some((w: string) => w && (q.includes(w) || w.startsWith(q)));
       const ps = ok(await sb.from('profiles').select('id,full_name').in('role', ['admin', 'agent', 'intern'])) || [];
-      const ws = ok(await sb.from('team_waiting').select('id,full_name').is('claimed_by', null)) || [];
+      const ws = ok(await sb.from('team_waiting').select('id,full_name,aliases').is('claimed_by', null)) || [];
       for (const q of parts) {
         if (/^(me|myself|i|mine)$/.test(q)) { if (me?.id) { forIds.push(me.id); labels.push('you'); } continue; }
         const hit = ps.find((p: any) => fits(q, p.full_name));
         if (hit) { forIds.push(hit.id); labels.push(hit.full_name); continue; }
-        const w = ws.find((p: any) => fits(q, p.full_name));
+        const w = ws.find((p: any) => fits(q, [p.full_name, ...(p.aliases || [])].join(' ')));
         if (w) { waitIds.push(w.id); labels.push(w.full_name); continue; }
         missing.push(q);
       }

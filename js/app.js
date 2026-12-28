@@ -965,7 +965,7 @@ function audibleAnswer(raw) {
   return 'I couldn\'t match that to anything in Legacy ARM yet. Try <b>help</b> to see what I can answer, or name an athlete.';
 }
 function drawChat() {
-  $('chatlog').innerHTML = CHAT.map(m => `<div class="msg ${m.who}">${m.who === 'bot' ? m.html : esc(m.text)}</div>`).join('') || `<div class="msg bot hello">${BOT(40)}<span>I'm <b>Audible</b>, your play-caller. Ask about any athlete, school match, deal, prospect or what's due. Ask me anything, or tell me what to add, like <b>add DJ's Syracuse visit on Jan 4</b> or <b>remind Harshit to send film Friday</b>. I answer from what's in Legacy ARM and can add visits, dates, notes, tasks and statuses.</span></div>`;
+  $('chatlog').innerHTML = CHAT.map(m => `<div class="msg ${m.who}">${m.who === 'bot' ? m.html : esc(m.text)}</div>`).join('') || `<div class="msg bot hello">${BOT(40)}<span>I'm <b>Audible</b>, your play-caller. Ask about any athlete, school match, deal, prospect or what's due. Ask me anything, or tell me what to add, like <b>add DJ's Syracuse visit on Jan 4</b> or <b>remind Hershey to send film Friday</b>. I answer from what's in Legacy ARM and can add visits, dates, notes, tasks and statuses.</span></div>`;
   $('chatlog').scrollTop = 1e6;
 }
 // Audible's AI answers come from the 'audible' server function (free Gemini).
@@ -1862,14 +1862,15 @@ function teamNames() {
   Object.values(PEOPLE).forEach(p => {
     const parts = (p.full_name || '').toLowerCase().split(/\s+/).filter(Boolean);
     const alts = [parts.join(' '), parts[0], parts.length > 1 ? 'mr ' + parts[parts.length - 1] : null, parts.length > 1 ? parts[parts.length - 1] : null];
-    if (parts[0] === 'harshit') alts.push('hershey');
+    if (parts[0] === 'harshit') alts.push('hershey'); if (parts[0] === 'hershey') alts.push('harshit');
     alts.filter(Boolean).forEach(n => out.push([n, p.id]));
   });
   WAITING.forEach(w => {
-    const parts = w.full_name.toLowerCase().split(/\s+/).filter(Boolean);
-    if (out.some(x => x[0] === parts.join(' '))) return;
-    [parts.join(' '), parts[0], parts.length > 1 ? 'mr ' + parts[parts.length - 1] : null, parts.length > 1 ? parts[parts.length - 1] : null, parts[0] === 'harshit' ? 'hershey' : null]
-      .filter(Boolean).forEach(n => { if (!out.some(x => x[0] === n)) out.push([n, 'w:' + w.id]); });
+    [w.full_name, ...(w.aliases || [])].forEach(nm => {
+      const parts = nm.toLowerCase().split(/\s+/).filter(Boolean);
+      [parts.join(' '), parts[0], parts.length > 1 ? 'mr ' + parts[parts.length - 1] : null, parts.length > 1 ? parts[parts.length - 1] : null]
+        .filter(Boolean).forEach(n => { if (!out.some(x => x[0] === n)) out.push([n, 'w:' + w.id]); });
+    });
   });
   return out.sort((a, b) => b[0].length - a[0].length);
 }
@@ -1933,7 +1934,7 @@ function loginView(mode = 'in', msg = '') {
     </section>
     <form id="auth" novalidate>
       <h2>${mode === 'up' ? 'Create your account' : mode === 'reset' ? 'Reset your password' : 'Sign in'}</h2>
-      ${mode === 'up' ? '<div class="field"><label for="a_name">Full name</label><input id="a_name" autocomplete="name"></div>' : ''}
+      ${mode === 'up' ? '<div class="field"><label for="a_first">First name</label><input id="a_first" autocomplete="given-name"></div><div class="field"><label for="a_last">Last name</label><input id="a_last" autocomplete="family-name"></div>' : ''}
       <div class="field"><label for="a_email">Email</label><input id="a_email" type="email" autocomplete="email"></div>
       ${mode !== 'reset' ? `<div class="field"><label for="a_pass">Password</label><input id="a_pass" type="password" autocomplete="${mode === 'up' ? 'new-password' : 'current-password'}"></div>` : ''}
       <p class="err" id="a_err">${esc(msg)}</p>
@@ -1952,9 +1953,10 @@ function loginView(mode = 'in', msg = '') {
     if (mode === 'reset') { const r = await sb.auth.resetPasswordForEmail(email, { redirectTo: back }); err.style.color = 'var(--green)'; err.textContent = r.error ? r.error.message : 'Check your email for a reset link.'; return; }
     if (pass.length < 8) { err.textContent = 'Use a password with at least 8 characters.'; return; }
     if (mode === 'up') {
-      const name = $('a_name').value.trim();
-      if (!name) { err.textContent = 'Enter your full name.'; return; }
-      const r = await sb.auth.signUp({ email, password: pass, options: { data: { full_name: name }, emailRedirectTo: back } });
+      const first = $('a_first').value.trim().replace(/\s+/g, ' '), last = $('a_last').value.trim().replace(/\s+/g, ' ');
+      if (!first || !last) { err.textContent = 'Enter your first and last name.'; return; }
+      const name = first + ' ' + last;
+      const r = await sb.auth.signUp({ email, password: pass, options: { data: { full_name: name, first_name: first, last_name: last }, emailRedirectTo: back } });
       if (r.error) { err.textContent = r.error.message; return; }
       if (!r.data.session) { err.style.color = 'var(--green)'; err.textContent = 'Check your email to confirm your account, then sign in.'; }
       return;
