@@ -1469,9 +1469,10 @@ function dateForm(k) {
     { id: 'start', label: 'Date (or start)', type: 'date', req: true, value: r.starts_on }, { id: 'end', label: 'End date (optional)', type: 'date', value: r.ends_on }
   ], async v => {
     throwIf(await sb.from('key_dates').update({ title: v.title, kind: v.kind, starts_on: v.start, ends_on: v.end || null, athlete_id: v.athlete || null, applies_to: v.kind === 'portal_window' ? 'college' : null }).eq('id', k.id));
+    if (r.recruiting_id) throwIf(await sb.from('recruiting').update({ visit_date: v.start }).eq('id', r.recruiting_id));
     await refresh('Date saved');
   }, 'Save', isAdmin() ? delBtn('Delete date', 'Delete this date?', '"' + r.title + '" comes off the calendar for good.', 'Yes, delete this date', async () => {
-    throwIf(await sb.from('key_dates').delete().eq('id', k.id)); await refresh('Date deleted');
+    if (r.recruiting_id) throwIf(await sb.from('recruiting').update({ visit_date: null }).eq('id', r.recruiting_id)); throwIf(await sb.from('key_dates').delete().eq('id', k.id)); await refresh('Date deleted');
   }) : null);
 }
 function dealForm(athleteId, d) {
