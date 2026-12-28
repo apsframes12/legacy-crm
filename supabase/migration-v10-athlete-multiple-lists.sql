@@ -93,5 +93,6 @@ begin
 end;
 $function$;
 
-revoke all on function public.remove_athlete_from_book(uuid, uuid) from public, anon;
+revoke execute on function public.remove_athlete_from_book(uuid, uuid) from anon, public;
 grant execute on function public.remove_athlete_from_book(uuid, uuid) to authenticated;
+revoke execute on function public.can_see_athlete_for(uuid, uuid) from anon, authenticated, public;
