@@ -906,6 +906,7 @@ async function vAthlete(a) {
         <div>${a.lvl === 'hs' ? 'class' : 'eligibility'}<b>${a.lvl === 'hs' ? (a.cls || '–') : a.elig != null ? yrs(a.elig) + ' left' : '–'}</b></div>
         ${a.ht ? `<div>size<b>${esc(a.ht)}${a.wt ? ', ' + a.wt : ''}</b></div>` : ''}
         ${a.home ? `<div>hometown<b>${esc(a.home)}</b></div>` : ''}
+        ${RSTAT[a.lvl] ? `<div>status<b>${rstatCell(a)}</b></div>` : ''}
         ${s ? `<div>portal<b>${stage(s.k)}</b></div>` : ''}
       </div></div></div>
     <div class="acts"><button class="btn go" type="button" data-act="add-update">Add update</button><button class="btn" type="button" data-act="log-contact">Log contact</button><a class="btn" href="${pfLink(a, a.pf ? 'results:' + encodeURIComponent(a.pf.id) : 'legacy=' + a.id)}">${a.pf ? 'ProgramFit report' : 'Run ProgramFit'}</a><button class="btn" type="button" data-act="add-task-a">Add task</button><button class="btn audbtn" type="button" data-act="audible-a">${BOT(18)}Ask Audible</button><button class="btn" type="button" data-act="edit-athlete">Edit</button></div>
@@ -1362,14 +1363,17 @@ function athleteForm(a) {
     { id: 'grad', label: 'Class year (high school)', type: 'number', value: r.grad_year },
     { id: 'num', label: 'Jersey number', value: r.jersey_number }, { id: 'home', label: 'Hometown', value: r.hometown },
     { id: 'height', label: 'Height in inches', type: 'number', value: r.height_inches }, { id: 'weight', label: 'Weight', type: 'number', value: r.weight_lbs },
+    { id: 'rstat', label: 'Status (same as on the roster)', type: 'select', value: r.roster_status || '', options: [['', 'Not set'], ...RSTAT.college.map(o => [o[0], o[1] + ' (college)']), ...RSTAT.hs.map(o => [o[0], o[1] + ' (high school)'])] },
     { id: 'every', label: 'Check in every (days)', type: 'number', value: r.contact_every_days ?? 14 },
     { id: 'minor', label: 'Under 18', type: 'checkbox', value: r.is_minor },
     ...(myBooks().length > 1 ? [{ id: 'book', label: 'Client list', type: 'select', value: a ? a.book || '' : defaultBook(), options: myBooks().map(b => [b.id, b.name]) }] : [])
   ], async v => {
     const kind = v.level === 'high_school' ? 'high_school' : v.level === 'pro' ? 'pro' : 'college';
+    const okStat = (RSTAT[v.level === 'high_school' ? 'hs' : v.level] || []).some(o => o[0] === v.rstat);
+    if (v.rstat && !okStat) throw new Error('That status doesn\'t fit a ' + (v.level === 'high_school' ? 'high school' : v.level) + ' player. Pick one marked ' + (v.level === 'high_school' ? '(high school)' : v.level === 'college' ? '(college)' : 'Not set') + '.');
     const row = { first_name: v.first, last_name: v.last, level: v.level, position: v.pos || null, current_school_id: await schoolId(v.school, kind),
       eligibility_left: intOrNull(v.elig), grad_year: intOrNull(v.grad), jersey_number: v.num || null, hometown: v.home || null,
-      height_inches: intOrNull(v.height), weight_lbs: intOrNull(v.weight), contact_every_days: intOrNull(v.every) || 14, is_minor: v.minor };
+      height_inches: intOrNull(v.height), weight_lbs: intOrNull(v.weight), contact_every_days: intOrNull(v.every) || 14, is_minor: v.minor, roster_status: v.rstat || null };
     if (v.book) row.book_id = v.book;
     if (a) { throwIf(await sb.from('athletes').update(row).eq('id', a.id)); await refresh('Saved'); return; }
     const made = throwIf(await sb.from('athletes').insert({ ...row, last_contacted_at: new Date().toISOString() }).select('id').single());
