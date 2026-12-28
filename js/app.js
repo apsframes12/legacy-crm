@@ -48,7 +48,7 @@ const dealCol = s => s === 'active' || s === 'signed' ? 'var(--neon)' : s === 'c
 
 /* ---------------- state ---------------- */
 let session = null, me = null;
-let PEOPLE = {}, A = [], SCHOOLS = [], TASKS = [], UPDATES = [], KEYDATES = [], ALERTS = [];
+let PEOPLE = {}, A = [], SCHOOLS = [], TASKS = [], UPDATES = [], KEYDATES = [], ALERTS = [], PORTAL_OFFERS = [];
 let INTEL = [], PROSPECTS = [], CONTRACTS = [], QUEUE = [], MEDIA = [], PARTNERS = [];
 let BOOKS = [], BMEM = [], SHARES = [], WAITING = [];
 let PCON = [], PINV = [], PLOG = [], PQS = [], QA = [], qaF = 'review';
@@ -76,7 +76,7 @@ async function load() {
   if (!me) return;
   if (me.role === 'partner') return loadPartner(q);
   if (!isStaff()) return;
-  const [profiles, schools, athletes, portal, recruiting, contacts, updates, tasks, keydates, alerts, fit, intel, accts, snaps, posts, media, queue, prospects, partners] = await Promise.all([
+  const [profiles, schools, athletes, portal, recruiting, contacts, updates, tasks, keydates, alerts, fit, intel, accts, snaps, posts, media, queue, prospects, partners, portalOffers] = await Promise.all([
     q(sb.from('profiles').select('*').order('created_at')),
     q(sb.from('schools').select('id,name,kind,roster_url,color_primary,color_secondary')),
     q(sb.from('athletes').select('*').order('last_name')),
@@ -95,7 +95,8 @@ async function load() {
     q(sb.from('media').select('*').order('created_at', { ascending: false })),
     q(sb.from('content_queue').select('*').order('created_at', { ascending: false })),
     q(sb.from('prospects').select('*').order('created_at', { ascending: false })),
-    q(sb.from('athlete_partners').select('*'))
+    q(sb.from('athlete_partners').select('*')),
+    q(sb.from('portal_offers').select('*').order('created_at', { ascending: false })).catch(() => [])
   ]);
   const deals = canMoney() ? await q(sb.from('deals').select('*')) : await q(sb.rpc('deals_overview'));
   const stats = await q(sb.from('athlete_stats').select('*').order('season', { ascending: false }));
@@ -123,7 +124,7 @@ async function load() {
     const parts = (p.full_name || '').split(/\s+/).filter(Boolean);
     PEOPLE[p.id] = { ...p, name: first, ini: (parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : first.slice(0, 2)).toUpperCase() };
   });
-  SCHOOLS = schools;
+  SCHOOLS = schools; PORTAL_OFFERS = portalOffers || [];
   const sName = id => schools.find(s => s.id === id)?.name || '';
   const now = Date.now();
   A = athletes.map(a => {
@@ -759,7 +760,7 @@ function vCalendar() {
   const base = today(); base.setDate(1); base.setMonth(base.getMonth() + calMonth);
   const y = base.getFullYear(), m = base.getMonth(), first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate();
   if (!calSeenTask) { calTypes.add('task'); calSeenTask = true; }
-  const mine = TASKS.filter(t => !t.done && t.whoAll.includes(me.id) && t.due != null).map(t => ({ t: t.t, k: 'task', kind: 'task', d: t.due, a: t.a, task: t.id }));
+  const mine = TASKS.filter(t => !t.done && (t.whoAll.includes(me.id) || t.all) && t.due != null).map(t => ({ t: t.t, k: 'task', kind: 'task', d: t.due, a: t.a, task: t.id }));
   const ev = [...KEYDATES, ...mine].filter(k => k.d != null && calTypes.has(k.k));
   const cells = [];
   for (let i = 0; i < first; i++) cells.push('<div class="cd off"></div>');
@@ -862,8 +863,25 @@ function contactHistory(a) {
   ${panel('By method', '', hbars(meth.map(mm => ({ label: cap(METH[mm] || mm), value: list.filter(u => (u.method || 'other') === mm).length, color: 'var(--blue)' }))), 's4')}</div>`;
 }
 
+function portalOfferTable(a, offers) {
+ if(!offers.length)return empty('No offers tracked yet. Add the first school offer to build this athlete\'s transfer comparison.');
+ return `<div class="scroll"><table class="stacked"><thead><tr><th>school</th><th>level</th><th>NIL value</th><th>expected role</th><th>scholarship</th><th>status</th><th></th></tr></thead><tbody>${[...offers].sort((x,y)=>(y.nil_value_cents||0)-(x.nil_value_cents||0)).map(o=>{const s=SCHOOLS.find(x=>x.id===o.school_id);return `<tr><td>${esc(s?.name||'Unknown school')}</td><td>${esc(o.competition_level||'–')}</td><td>${canMoney()&&o.nil_value_cents!=null?money(o.nil_value_cents/100):o.nil_value_cents!=null?'restricted':'–'}</td><td>${esc(o.expected_role||'Undetermined')}</td><td>${esc(o.scholarship_status||'Unknown')}</td><td>${esc(o.offer_status||'Active')}</td><td>${edBtn('data-eoffer',o.id,'Edit offer')}</td></tr>`}).join('')}</tbody></table></div>`;
+}
+function portalOfferForm(a, offer) {
+ const r=offer||{};
+ openForm((offer?'Edit offer · ':'Add offer · ')+fullName(a),[
+ {id:'school',label:'School',req:true,value:SCHOOLS.find(s=>s.id===r.school_id)?.name||'',list:SCHOOLS.filter(s=>s.kind==='college').map(s=>s.name)},
+ {id:'level',label:'Competition level',type:'select',value:r.competition_level||'FBS',options:['Power Four','Group of Six','FBS','FCS','Division II','Division III','NAIA','JUCO','Other'].map(x=>[x,x])},
+ ...(canMoney()?[{id:'nil',label:'NIL offer value ($)',type:'number',value:r.nil_value_cents!=null?r.nil_value_cents/100:''}]:[]),
+ {id:'role',label:'Expected playing role',type:'select',value:r.expected_role||'Undetermined',options:['Starter','Immediate rotation','Rotation','Backup','Developmental','Redshirt','Undetermined'].map(x=>[x,x])},
+ {id:'scholarship',label:'Scholarship',type:'select',value:r.scholarship_status||'Unknown',options:['Full scholarship','Partial scholarship','Walk-on','Preferred walk-on','Unknown'].map(x=>[x,x])},
+ {id:'status',label:'Offer status',type:'select',value:r.offer_status||'Active',options:['Active','Verbal','Visit scheduled','Negotiating','Accepted','Declined','Withdrawn'].map(x=>[x,x])},
+ {id:'date',label:'Offer date',type:'date',value:r.offer_date||''},{id:'coach',label:'Coach / recruiting contact',value:r.coach_name||''},{id:'contact',label:'Coach contact details',value:r.coach_contact||''},{id:'notes',label:'Notes',type:'textarea',value:r.notes||''}
+ ],async v=>{const sid=await schoolId(v.school,'college');const row={athlete_id:a.id,school_id:sid,competition_level:v.level,expected_role:v.role,scholarship_status:v.scholarship,offer_status:v.status,offer_date:v.date||null,coach_name:v.coach||null,coach_contact:v.contact||null,notes:v.notes||null,created_by:me.id};if(canMoney())row.nil_value_cents=v.nil===''?null:Math.round(Number(v.nil)*100);throwIf(offer?await sb.from('portal_offers').update(row).eq('id',offer.id):await sb.from('portal_offers').upsert(row,{onConflict:'athlete_id,school_id'}));await refresh(offer?'Offer updated':'Offer saved');},'Save',offer&&isAdmin()?delBtn('Delete offer','Delete this offer?','This school offer will be removed from the athlete\'s transfer comparison.','Yes, delete offer',async()=>{throwIf(await sb.from('portal_offers').delete().eq('id',offer.id));await refresh('Offer deleted');}):null);
+}
+
 async function vAthlete(a) {
-  const m = canMoney(), tasks = TASKS.filter(t => t.a === a.id && !t.done), ups = UPDATES.filter(u => u.a === a.id);
+  const m = canMoney(), tasks = TASKS.filter(t => t.a === a.id && !t.done), ups = UPDATES.filter(u => u.a === a.id), offers = PORTAL_OFFERS.filter(o => o.athlete_id === a.id);
   let priv = null;
   if (canPrivate() && ptab === 'overview') { const r = await sb.from('athlete_private').select('*').eq('athlete_id', a.id).maybeSingle(); priv = r.data || {}; }
   const pv = priv ? [['Date of birth', priv.date_of_birth], ['Phone', priv.phone], ['Email', priv.email], ['Address', priv.home_address], ['Guardian', priv.guardian_name], ['Guardian phone', priv.guardian_phone], ['Guardian email', priv.guardian_email], ['GPA', priv.gpa]].filter(x => x[1]) : [];
@@ -874,6 +892,7 @@ async function vAthlete(a) {
   const tabs = [['overview', 'Overview'], ['stats', 'Stats & grades'], ['fit', 'Recruiting & fit'], ['social', 'Social & content'], ['contracts', 'Contract vault'], ['contact', 'Contact history']];
   let body = '';
   if (ptab === 'fit') body = `<div class="dash">
+      ${a.lvl === 'college' ? panel('Transfer portal offers', `<button class="btn sm go" type="button" data-act="add-portal-offer">Add offer</button>`, portalOfferTable(a, offers), 's12') : ''}
       ${panel('Recommended schools', '<span class="mono">staff intel + schools in play</span>', matchList(a), 's7')}
       ${panel(a.lvl === 'hs' ? 'Offers & visits' : 'Schools in play', '<button class="btn sm" type="button" data-act="add-school">Add school</button>', schoolTable(a), 's5')}
       ${pfPanel(a)}</div>`;
@@ -1274,6 +1293,7 @@ function qaForm(x) {
 
 /* ---------------- actions ---------------- */
 const ACTIONS = {
+  'add-portal-offer': () => { const a = current(); if (a) portalOfferForm(a); },
   'ap-invite': () => { const a = current(); if (a) inviteForm(a); },
   'ap-upload': () => { const a = current(); if (a) portalUpload(a); },
   'ap-preview': () => { const a = current(); if (a) window.open('athlete/?preview=' + a.id, '_blank', 'noopener'); },
@@ -1728,6 +1748,7 @@ function bindView(view) {
     if ((el = g('[data-etask]'))) { const t = TASKS.find(x => x.id === el.dataset.etask); if (t) taskForm(t.a, t); return; }
     if ((el = g('[data-eupd]'))) { const u = UPDATES.find(x => x.id === el.dataset.eupd); if (u) updateForm(u); return; }
     if ((el = g('[data-edeal]'))) { const d = A.flatMap(a => a.deals).find(x => x.id === el.dataset.edeal); if (d) dealForm(d.raw.athlete_id, d); return; }
+    if ((el = g('[data-eoffer]'))) { const o = PORTAL_OFFERS.find(x => x.id === el.dataset.eoffer); const a = byId(o?.athlete_id); if (a && o) portalOfferForm(a, o); return; }
     if ((el = g('[data-ekd]'))) { const k = KEYDATES.find(x => x.id === el.dataset.ekd); if (k) dateForm(k); return; }
     if ((el = g('[data-lvl]'))) { hlevel = el.dataset.lvl; render(); return; }
     if ((el = g('[data-tf]'))) { tfilter = el.dataset.tf; render(); return; }
