@@ -540,7 +540,7 @@ function vPortal() {
         else if (visit) flag = `<span class="flag a">${esc(visit.n)} visit ${esc(rel(visit.d).toLowerCase())}</span>`;
         else if (p.entered != null) flag = `<span class="flag">${-p.entered} days in</span>`;
         const sub = s.k === 'committed' && p.committed ? a.school + ' → ' + p.committed : a.school;
-        return `<a class="card" href="#a-${a.id}" draggable="true" data-drag="${a.id}">
+        return `<a class="card" href="#a-${a.id}" draggable="true" data-drag="${a.id}" data-portal-athlete="${a.id}">
           <div class="who">${AV(a, 'sm')}<div class="nm">${esc(fullName(a))}</div></div>
           <div class="meta">${esc([a.pos.toLowerCase(), sub.toLowerCase(), a.elig != null ? yrs(a.elig) + ' left' : ''].filter(Boolean).join(' · '))}</div>
           ${a.schools.length && s.k !== 'committed' ? `<div class="schools">${a.schools.slice(0, 3).map(x => `<span class="tag${isVisit(x.s) ? ' amber' : ''}">${esc(x.n)}</span>`).join('')}</div>` : ''}
@@ -1751,6 +1751,7 @@ function bindView(view) {
   view.addEventListener('click', async e => {
     const g = s => e.target.closest(s);
     let el;
+    if ((el = g('.board a[data-portal-athlete]'))) { ptab = 'fit'; return; }
     if ((el = g('[data-etask]'))) { const t = TASKS.find(x => x.id === el.dataset.etask); if (t) taskForm(t.a, t); return; }
     if ((el = g('[data-eupd]'))) { const u = UPDATES.find(x => x.id === el.dataset.eupd); if (u) updateForm(u); return; }
     if ((el = g('[data-edeal]'))) { const d = A.flatMap(a => a.deals).find(x => x.id === el.dataset.edeal); if (d) dealForm(d.raw.athlete_id, d); return; }
@@ -1840,7 +1841,7 @@ function bindView(view) {
     if ((el = g('[data-mdone]'))) { const m = MOVES[+el.dataset.mdone]; if (m) { el.disabled = true; moveDone(m); } return; }
     if ((el = g('[data-move]'))) { const m = MOVES[+el.dataset.move]; if (m) taskForm(m.a, null, { title: m.p, athlete: m.a, due: iso(D(m.due)), source: 'system' }); return; }
     if ((el = g('[data-dismiss]'))) { run(sb.from('alerts').update({ dismissed_at: new Date().toISOString() }).eq('id', el.dataset.dismiss), 'Dismissed'); return; }
-    if ((el = g('tr[data-go]'))) location.hash = el.dataset.go;
+    if ((el = g('tr[data-go]'))) { if (location.hash === '#portal') ptab = 'fit'; location.hash = el.dataset.go; }
   });
   view.addEventListener('submit', e => { if (e.target.id === 'audbar') { e.preventDefault(); const v = $('audq').value.trim(); openAudible(); if (v) ask(v); } });
   view.addEventListener('change', e => {
