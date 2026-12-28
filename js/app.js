@@ -51,7 +51,7 @@ let session = null, me = null;
 let PEOPLE = {}, A = [], SCHOOLS = [], TASKS = [], UPDATES = [], KEYDATES = [], ALERTS = [], PORTAL_OFFERS = [];
 let INTEL = [], PROSPECTS = [], CONTRACTS = [], QUEUE = [], MEDIA = [], PARTNERS = [];
 let BOOKS = [], BMEM = [], SHARES = [], WAITING = [];
-let PCON = [], PINV = [], PLOG = [], PQS = [], QA = [], qaF = 'review';
+let PCON = [], PINV = [], PLOG = [], PQS = [];
 let calSeenTask = false, vaultF = 'all', hlevel = 'all', tfilter = 'mine', ptab = 'overview', calMonth = 0, calTypes = null, rosterSort = 'priority';
 const canMoney = () => !!me && (me.role === 'admin' || me.can_view_finances);
 const canPrivate = () => !!me && (me.role === 'admin' || me.can_view_private);
@@ -117,7 +117,6 @@ async function load() {
         q(sb.from('contract_questions').select('*').eq('is_test', false).order('created_at', { ascending: false }).limit(500))]);
     } catch (e) { console.warn('athlete page', e); PCON = []; PINV = []; PLOG = []; PQS = []; }
   } else { PCON = []; PINV = []; PLOG = []; PQS = []; }
-  QA = isAdmin() ? await q(sb.from('contract_qa').select('*').order('sort')).catch(() => []) : [];
   const dobs = canPrivate() ? await q(sb.from('athlete_private').select('athlete_id,date_of_birth')) : [];
   PEOPLE = {};
   profiles.filter(p => p.role !== 'athlete').forEach(p => {
@@ -1034,8 +1033,8 @@ function closeAudible() { $('audible').classList.remove('open'); document.body.c
 function openAudible(prefill) { $('audible').classList.add('open'); document.body.classList.add('audopen'); drawChat(); const i = $('chatin'); i.value = prefill || ''; i.focus(); }
 
 /* ---------------- shell + router ---------------- */
-const NAV = [['Overview', [['desk', 'Desk'], ['calendar', 'Calendar'], ['tasks', 'Tasks']]], ['Athletes', [['portal', 'Transfer portal'], ['athletes', 'Roster'], ['recruiting', 'Recruiting'], ['prospects', 'Prospects']]], ['Business', [['deals', 'Deals'], ['contracts', 'Contract vault'], ['answers', 'Contract answers'], ['content', 'Content']]], ['Admin', [['team', 'Team']]]];
-const navOk = k => (k !== 'contracts' || canMoney()) && (k !== 'answers' || isAdmin());
+const NAV = [['Overview', [['desk', 'Desk'], ['calendar', 'Calendar'], ['tasks', 'Tasks']]], ['Athletes', [['portal', 'Transfer portal'], ['athletes', 'Roster'], ['recruiting', 'Recruiting'], ['prospects', 'Prospects']]], ['Business', [['deals', 'Deals'], ['contracts', 'Contract vault'], ['content', 'Content']]], ['Admin', [['team', 'Team']]]];
+const navOk = k => k !== 'contracts' || canMoney();
 const ROUTES = NAV.flatMap(g => g[1].map(x => x[0]));
 const BOT = (sz = 24, cls = '') => `<svg class="bot ${cls}" width="${sz}" height="${sz}" viewBox="0 0 48 48" aria-hidden="true"><line x1="24" y1="5" x2="24" y2="12" stroke="#c8ff3d" stroke-width="2.4" stroke-linecap="round"/><circle cx="24" cy="4.5" r="3" fill="#c8ff3d"/><path d="M4 27C8 13.5 40 13.5 44 27C40 40.5 8 40.5 4 27Z" fill="#c8ff3d"/><path d="M17.5 18.6H30.5M20 16.8V20.4M23 16.6V20.6M26 16.6V20.6M29 16.8V20.4" stroke="#0b0b0c" stroke-width="1.8" stroke-linecap="round"/><rect x="12" y="23" width="24" height="9" rx="4.5" fill="#0b0b0c"/><circle class="eye" cx="18.5" cy="27.5" r="2.3" fill="#c8ff3d"/><circle class="eye" cx="29.5" cy="27.5" r="2.3" fill="#c8ff3d"/><path d="M21 35.2H27" stroke="#0b0b0c" stroke-width="1.8" stroke-linecap="round"/></svg>`;
 const audBtn = (q, label = 'Ask Audible') => `<button class="btn audbtn" type="button" data-askd="${esc(q)}">${BOT(18)}${esc(label)}</button>`;
@@ -1127,7 +1126,7 @@ async function render() {
   $('nav').innerHTML = NAV.map(([g, items]) => `<div class="ng"><span class="mono">${g.toLowerCase()}</span>${items.filter(([k]) => navOk(k)).map(([k, t]) => `<a href="#${k}" class="${k === route ? 'on' : ''}">${t}${badge[k] ? `<i>${badge[k]}</i>` : ''}</a>`).join('')}${g === 'Athletes' ? `<a href="${PF_URL}" class="ext">ProgramFit<i>↗</i></a>` : ''}${g === 'Business' ? `<a href="${STUDIO_URL}" class="ext">Legacy Studio<i>↗</i></a>` : ''}</div>`).join('');
   renderTabs(route, badge);
   const seq = ++renderSeq;
-  const html = a ? await vAthlete(a) : h === 'headshots' ? vHeadshots() : ({ desk: vDesk, portal: vPortal, athletes: vAthletes, recruiting: vRecruiting, prospects: vProspects, deals: vDeals, contracts: vContracts, answers: vAnswers, content: vContent, tasks: vTasks, calendar: vCalendar, team: vTeam })[route]();
+  const html = a ? await vAthlete(a) : h === 'headshots' ? vHeadshots() : ({ desk: vDesk, portal: vPortal, athletes: vAthletes, recruiting: vRecruiting, prospects: vProspects, deals: vDeals, contracts: vContracts, content: vContent, tasks: vTasks, calendar: vCalendar, team: vTeam })[route]();
   if (seq === renderSeq) { $('view').innerHTML = html; loadThumbs(); loadAvatars(); if (h === 'headshots' && HSGO) { const g = byId(HSGO); HSGO = null; if (g) findHeadshot(g).then(() => paintHS(g)); } }
 }
 const current = () => { const h = location.hash.slice(1); return h.startsWith('a-') ? byId(h.slice(2)) : null; };
@@ -1262,48 +1261,12 @@ function portalRemove(id) {
   });
 }
 
-/* Contract answers: the only things Audible may say on athletes' contract pages */
-function vAnswers() {
-  if (!isAdmin()) return `<div class="lock">${lockIcon()}Only an admin can see contract answers.</div>`;
-  const ap = QA.filter(x => x.approved), un = QA.filter(x => x.unsure && !x.approved), open = PQS.filter(x => x.status === 'open');
-  const F = [['review', 'To review'], ['unsure', 'Marked for a closer look'], ['approved', 'Approved'], ['all', 'All']];
-  const list = QA.filter(x => qaF === 'all' || (qaF === 'approved' ? x.approved : qaF === 'unsure' ? x.unsure && !x.approved : !x.approved));
-  const topics = [...new Set(list.map(x => x.topic || 'Other'))];
-  const card = x => `<article class="qa${x.approved ? ' ok' : ''}${x.unsure && !x.approved ? ' warn' : ''}">
-    <div class="qh"><b>${esc(x.question)}</b><span class="mono">${esc(x.section)}</span></div>
-    <p class="qans">${esc(x.answer)}</p>
-    ${x.aliases?.length ? `<p class="mono qal">also matches: ${x.aliases.map(esc).join(' · ')}</p>` : ''}
-    ${x.unsure && x.review_note ? `<p class="qwarn">${esc(x.review_note)}</p>` : ''}
-    <div class="qacts">${x.approved ? `${st('var(--neon)', 'Approved')} <button class="btn sm" type="button" data-qaun="${x.id}">Take back</button>` : `<button class="btn sm go" type="button" data-qaok="${x.id}">Approve</button>`}<button class="btn sm" type="button" data-qaed="${x.id}">Edit</button></div></article>`;
-  return `<div class="pagehead"><div><p class="kicker">what audible may say on an athlete's contract page</p><h1>Contract <em>answers.</em></h1><p class="sub">Audible answers an athlete only with an approved answer below, word for word. Every other question goes to an agent as a task. Nothing here is live until you approve it.</p></div><div class="acts"><button class="btn" type="button" data-act="qa-add">Add a question</button></div></div>
-  <div class="kpis k4">${kpi('drafted', QA.length, 'from the LSA NIL agreement')}${kpi('approved', ap.length, ap.length ? 'Audible can use these' : 'none live yet', ap.length ? 'hot' : '')}${kpi('closer look', un.length, 'wording to check first', un.length ? 'bad' : '')}${kpi('sent to agents', open.length, 'athlete questions open', open.length ? 'bad' : '')}</div>
-  <p class="sub" style="margin:0 0 14px">To try questions the way an athlete would, open an athlete's Contract vault tab and choose Preview. Tests there can use drafts and make no tasks.</p>
-  <div class="chips">${F.map(([k, t]) => `<button class="chip${qaF === k ? ' on' : ''}" data-qaf="${k}" type="button">${t}</button>`).join('')}</div>
-  ${list.length ? topics.map(tp => `<h3 class="aph">${esc(tp)}</h3><div class="qagrid">${list.filter(x => (x.topic || 'Other') === tp).map(card).join('')}</div>`).join('') : empty(qaF === 'review' ? 'Nothing left to review.' : 'Nothing here.')}`;
-}
-function qaForm(x) {
-  openForm(x ? 'Edit answer' : 'Add a question', [
-    { id: 'info', type: 'note', wide: true, value: 'Keep the answer to the contract\'s own words and name the section. Audible shows it exactly as written.' },
-    { id: 'topic', label: 'Topic', value: x?.topic || '', list: [...new Set(QA.map(y => y.topic).filter(Boolean))] },
-    { id: 'section', label: 'Section', value: x?.section || '', req: true },
-    { id: 'question', label: 'Question', value: x?.question || '', req: true, wide: true },
-    { id: 'aliases', label: 'Other ways athletes might ask it (one per line)', type: 'textarea', value: (x?.aliases || []).join('\n') },
-    { id: 'answer', label: 'Answer', type: 'textarea', value: x?.answer || '', req: true },
-    { id: 'approved', label: 'Approved for athletes', type: 'checkbox', value: !!x?.approved }
-  ], async v => {
-    const row = { topic: v.topic || null, section: v.section, question: v.question, answer: v.answer, aliases: v.aliases.split('\n').map(t => t.trim()).filter(Boolean), approved: v.approved, ...(v.approved ? { unsure: false } : {}) };
-    throwIf(x ? await sb.from('contract_qa').update(row).eq('id', x.id) : await sb.from('contract_qa').insert({ ...row, qa_set: 'lsa_nil_v1', sort: (QA.reduce((n, y) => Math.max(n, y.sort || 0), 0) + 10) }));
-    await refresh(v.approved ? 'Saved and approved' : 'Saved as a draft');
-  }, 'Save', x ? delBtn('Delete', 'Delete this question?', 'Audible will stop using it.', 'Yes, delete it', async () => { throwIf(await sb.from('contract_qa').delete().eq('id', x.id)); await refresh('Deleted'); }) : null);
-}
-
 /* ---------------- actions ---------------- */
 const ACTIONS = {
   'add-portal-offer': () => { const a = current(); if (a) portalOfferForm(a); },
   'ap-invite': () => { const a = current(); if (a) inviteForm(a); },
   'ap-upload': () => { const a = current(); if (a) portalUpload(a); },
   'ap-preview': () => { const a = current(); if (a) window.open('athlete/?preview=' + a.id, '_blank', 'noopener'); },
-  'qa-add': () => qaForm(null),
   'quick': () => openLog(''),
   'add-athlete': () => athleteForm(null),
   'edit-athlete': () => athleteForm(current()),
@@ -1782,10 +1745,6 @@ function bindView(view) {
     if ((el = g('[data-apshow]'))) { const k = PCON.find(x => x.id === el.dataset.apshow); if (k) { el.disabled = true; run(sb.from('portal_contracts').update({ published: !k.published }).eq('id', k.id), k.published ? 'Hidden from the athlete' : 'Showing on the athlete\'s page'); } return; }
     if ((el = g('[data-aprm]'))) { portalRemove(el.dataset.aprm); return; }
     if ((el = g('[data-apq]'))) { const x = PQS.find(y => y.id === el.dataset.apq); if (x) { el.disabled = true; try { if (x.task_id) throwIf(await sb.from('tasks').update({ stage: 'done' }).eq('id', x.task_id)); await run(sb.from('contract_questions').update({ status: 'done', closed_at: new Date().toISOString(), closed_by: me.id }).eq('id', x.id), 'Marked answered'); } catch (er) { fail(er); } } return; }
-    if ((el = g('[data-qaf]'))) { qaF = el.dataset.qaf; render(); return; }
-    if ((el = g('[data-qaok]'))) { el.disabled = true; run(sb.from('contract_qa').update({ approved: true }).eq('id', el.dataset.qaok), 'Approved. Audible can use this answer now.'); return; }
-    if ((el = g('[data-qaun]'))) { el.disabled = true; run(sb.from('contract_qa').update({ approved: false }).eq('id', el.dataset.qaun), 'Taken back. Audible won\'t use it.'); return; }
-    if ((el = g('[data-qaed]'))) { qaForm(QA.find(x => x.id === el.dataset.qaed)); return; }
     if ((el = g('[data-dealk]'))) { const a = current(), d = a?.deals.find(x => x.id === el.dataset.dealk); if (a && d) contractForm(a.id, { title: d.b + ' NIL agreement', deal: d.id, party: d.b, kind: 'nil' }); return; }
     if ((el = g('[data-delstat]'))) { openForm('Delete this season?', [{ id: 'ok', label: 'Yes, delete these numbers', type: 'checkbox', wide: true }], async v => { if (!v.ok) throw new Error('Tick the box to confirm.'); throwIf(await sb.from('athlete_stats').delete().eq('id', el.dataset.delstat)); await refresh('Deleted'); }, 'Delete'); return; }
     if ((el = g('[data-mstat]'))) { run(sb.from('media').update({ status: el.dataset.mstat }).eq('id', el.dataset.mid), el.dataset.mstat === 'approved' ? 'Approved' : 'Rejected'); return; }
