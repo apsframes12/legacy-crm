@@ -33,7 +33,7 @@ Deno.serve(async (req) => {
     if (!Array.isArray(teams) || !teams.length) return json({ error: "cfbd_returned_no_teams" }, 502);
     const { data: schools, error: schoolError } = await admin.from("schools").select("id,name,kind,logo_url,conference,division,color_primary,color_secondary").eq("kind", "college");
     if (schoolError) throw schoolError;
-    const aliases: Record<string, string> = { famu: "floridaam", olemiss: "mississippi", smu: "southernmethodist", uconn: "connecticut" };
+    const aliases: Record<string, string> = { famu: "floridaam", uconn: "connecticut" };
     const byName = new Map<string, any>();
     for (const team of teams) { const k = norm(team.school); if (k) byName.set(k, team); }
     const updated: string[] = [], unmatched: string[] = [];
