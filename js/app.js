@@ -1336,60 +1336,42 @@ function inviteForm(a) {
 }
 async function sendContractToPortal(id) {
   const k = CONTRACTS.find(x => x.id === id); if (!k) return;
-  if (!k.file_path) { toast('Upload the contract PDF to the vault before sending it for signature.'); return; }
-  if (k.status === 'signed' || k.esign_envelope_id) { toast('This contract already has a completed or active e-signature record.'); return; }
+  if (!k.file_path) { toast('Upload the contract PDF to the vault before publishing it.'); return; }
   const existingPortal = k.portal_contract_id ? PCON.find(x => x.id === k.portal_contract_id) : null;
-  openForm('Publish contract for signing', [
-    { id: 'template_note', type: 'note', wide: true, value: 'Create adult and minor templates from this same PDF in the DocuSeal dashboard, add the Athlete, Parent/Guardian (minor only), and Company signing fields, then enter each template ID here. The CRM uses DocuSeal’s standard submission API; it does not require Pro-only PDF template creation.' },
-    { id: 'adult_template_id', label: 'DocuSeal adult template ID', type: 'number', req: true, value: existingPortal?.docuseal_adult_template_id || '' },
-    { id: 'minor_template_id', label: 'DocuSeal minor template ID', type: 'number', req: true, value: existingPortal?.docuseal_minor_template_id || '' }
+  openForm('Publish contract', [
+    { id: 'instructions', type: 'note', wide: true, value: 'Free DocuSeal workflow: publish the PDF here, then open DocuSeal Basic, upload the PDF, add the required Athlete, Parent/Guardian (if a minor), and Company signing fields, and send the signing email from DocuSeal. The athlete signs using that secure email link. After everyone signs, download the completed PDF and add it to the Contract Vault.' },
+    { id: 'publish', label: 'Show contract on athlete page', type: 'checkbox', value: true }
   ], async v => {
-    const adultTemplateId = Number(v.adult_template_id), minorTemplateId = Number(v.minor_template_id);
-    if (!Number.isSafeInteger(adultTemplateId) || adultTemplateId <= 0 || !Number.isSafeInteger(minorTemplateId) || minorTemplateId <= 0) {
-      throw new Error('Enter both valid numeric DocuSeal template IDs.');
-    }
     try {
       let portalId = k.portal_contract_id || null;
       if (portalId) {
-        throwIf(await sb.from('portal_contracts').update({
-          published: true, docuseal_adult_template_id: adultTemplateId, docuseal_minor_template_id: minorTemplateId
-        }).eq('id', portalId));
+        throwIf(await sb.from('portal_contracts').update({ published: !!v.publish }).eq('id', portalId));
       } else {
         const { data: file, error } = await sb.storage.from('athlete-files').download(k.file_path);
         if (error || !file) throw error || new Error('Could not read the contract PDF.');
         const path = 'portal/' + k.athlete_id + '/' + Date.now() + '-' + safeName(k.title + '.pdf');
         throwIf(await sb.storage.from('athlete-files').upload(path, file, { contentType: 'application/pdf' }));
         const made = throwIf(await sb.from('portal_contracts').insert({
-          athlete_id: k.athlete_id, title: k.title, file_path: path, published: true, created_by: me.id,
-          docuseal_adult_template_id: adultTemplateId, docuseal_minor_template_id: minorTemplateId
+          athlete_id: k.athlete_id, title: k.title, file_path: path, published: !!v.publish, created_by: me.id
         }).select('id').single());
         portalId = made.id;
       }
       throwIf(await sb.from('contracts').update({
-        portal_contract_id: portalId, status: 'sent', esign_provider: 'DocuSeal'
+        portal_contract_id: portalId, status: v.publish ? 'sent' : 'draft', esign_provider: v.publish ? 'DocuSeal Basic (manual)' : null
       }).eq('id', k.id));
-      await refresh('Published to the athlete portal. The athlete can sign there; guardian and Chris Rogers are invited in order.');
-    } catch (e) { fail(e, 'Could not publish this contract for signing'); }
-  }, 'Publish');
+      await refresh(v.publish ? 'Published. Next, send the PDF through your free DocuSeal Basic dashboard.' : 'Contract saved but hidden from the athlete.');
+    } catch (e) { fail(e, 'Could not publish this contract'); }
+  }, 'Save');
 }
 
 async function portalUpload(a) {
   const file = await pickFile('.pdf,application/pdf'); if (!file) return;
-  if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) { toast('Use a PDF.'); return; }
+  if (!/pdf$/i.test(file.type) && !/\\.pdf$/i.test(file.name)) { toast('Use a PDF.'); return; }
   openForm('Contract for ' + a.first + '\'s athlete page', [
-    { id: 'info', type: 'note', wide: true, value: file.name + '. It stays hidden from ' + a.first + ' until you choose Show it.' },
+    { id: 'info', type: 'note', wide: true, value: file.name + '. Free signing workflow: publish it here, then send it from DocuSeal Basic. The athlete signs from DocuSeal’s secure email link.' },
     { id: 'title', label: 'Title they see', value: 'NIL Management Agreement', req: true, wide: true },
-    { id: 'adult_template_id', label: 'DocuSeal adult template ID', type: 'number', value: '' },
-    { id: 'minor_template_id', label: 'DocuSeal minor template ID', type: 'number', value: '' },
     { id: 'show', label: 'Show it on ' + a.first + '\'s page now', type: 'checkbox', value: false }
   ], async v => {
-    const adultTemplateId = v.adult_template_id ? Number(v.adult_template_id) : null;
-    const minorTemplateId = v.minor_template_id ? Number(v.minor_template_id) : null;
-    if (v.show && (!Number.isSafeInteger(adultTemplateId) || adultTemplateId <= 0 || !Number.isSafeInteger(minorTemplateId) || minorTemplateId <= 0)) {
-      throw new Error('To publish now, enter both adult and minor DocuSeal template IDs. You can leave them blank if you keep this contract hidden.');
-    }
-    if (adultTemplateId != null && (!Number.isSafeInteger(adultTemplateId) || adultTemplateId <= 0)) throw new Error('Adult template ID must be a positive whole number.');
-    if (minorTemplateId != null && (!Number.isSafeInteger(minorTemplateId) || minorTemplateId <= 0)) throw new Error('Minor template ID must be a positive whole number.');
     const stamp = Date.now(), fileName = safeName(file.name);
     const vaultPath = 'contracts/' + a.id + '/' + stamp + '-' + fileName;
     const portalPath = 'portal/' + a.id + '/' + stamp + '-' + fileName;
@@ -1398,21 +1380,20 @@ async function portalUpload(a) {
       throwIf(await sb.storage.from('athlete-files').upload(vaultPath, file, { contentType: 'application/pdf' }));
       throwIf(await sb.storage.from('athlete-files').upload(portalPath, file, { contentType: 'application/pdf' }));
       const portalRow = throwIf(await sb.from('portal_contracts').insert({
-        athlete_id: a.id, title: v.title, file_path: portalPath, published: !!v.show, created_by: me.id,
-        docuseal_adult_template_id: adultTemplateId, docuseal_minor_template_id: minorTemplateId
+        athlete_id: a.id, title: v.title, file_path: portalPath, published: !!v.show, created_by: me.id
       }).select('id').single());
       portalId = portalRow.id;
       throwIf(await sb.from('contracts').insert({
         athlete_id: a.id, portal_contract_id: portalId, title: v.title, kind: 'agency',
         counterparty: 'Legacy Sports Advisors, LLC', status: v.show ? 'sent' : 'draft',
-        file_path: vaultPath, esign_provider: v.show ? 'DocuSeal' : null, created_by: me.id
+        file_path: vaultPath, esign_provider: v.show ? 'DocuSeal Basic (manual)' : null, created_by: me.id
       }));
     } catch (e) {
       if (portalId) await sb.from('portal_contracts').delete().eq('id', portalId);
       await sb.storage.from('athlete-files').remove([vaultPath, portalPath]);
       throw e;
     }
-    await refresh(v.show ? 'Contract is on ' + a.first + '\'s page and in the vault. They can sign from their athlete account.' : 'Contract is in the vault and hidden from the athlete until you publish it.');
+    await refresh(v.show ? 'Contract published. Send the PDF through DocuSeal Basic to collect signatures.' : 'Contract saved in the vault and hidden from the athlete.');
   }, 'Upload');
 }
 function portalRemove(id) {
