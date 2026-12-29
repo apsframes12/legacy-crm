@@ -1683,9 +1683,11 @@ async function uploadSignedContract(id) {
   const file = await pickFile('.pdf,application/pdf'); if (!file) return;
   if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) { toast('Use a PDF.'); return; }
   const path = 'contracts/' + k.athlete_id + '/signed-' + Date.now() + '-' + safeName(file.name);
+  let saved = false;
   try {
     throwIf(await sb.storage.from('athlete-files').upload(path, file, { contentType: 'application/pdf' }));
     throwIf(await sb.from('contracts').update({ signed_file_path: path, status: 'signed', signed_on: iso(today()) }).eq('id', id));
+    saved = true;
     if (k.portal_contract_id) {
       const { error } = await sb.from('portal_contracts').update({ signing_status: 'completed', signed_at: new Date().toISOString() }).eq('id', k.portal_contract_id);
       if (error) console.warn('Could not update athlete portal signing status:', error.message);
@@ -1695,8 +1697,8 @@ async function uploadSignedContract(id) {
       ? 'Signed PDF saved. Admin email notification failed: ' + (notice.data?.error || notice.error?.message || 'unknown error')
       : 'Signed PDF saved and emailed to ' + notice.data.sent_to + ' admin(s).');
   } catch (e) {
-    await sb.storage.from('athlete-files').remove([path]);
-    fail(e, 'Could not save the signed contract PDF');
+    if (!saved) await sb.storage.from('athlete-files').remove([path]);
+    fail(e, saved ? 'Signed PDF is saved, but the vault could not refresh' : 'Could not save the signed contract PDF');
   }
 }
 
