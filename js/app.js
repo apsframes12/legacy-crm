@@ -98,6 +98,16 @@ async function load() {
     q(sb.from('athlete_partners').select('*')),
     q(sb.from('portal_offers').select('*').order('created_at', { ascending: false }))
   ]);
+  let schoolRows = schools;
+  if (isAdmin() && schoolRows.length && !schoolRows.some(s => s.logo_url)) {
+    try {
+      const sync = await sb.functions.invoke('cfbd-schools-sync', { body: {} });
+      if (!sync.error && sync.data?.ok) {
+        schoolRows = await q(sb.from('schools').select('id,name,kind,roster_url,color_primary,color_secondary,conference,division,logo_url'));
+        console.info('CFBD school metadata synced:', sync.data.updated_count, 'schools');
+      } else if (sync.error) console.warn('CFBD school sync:', sync.error.message);
+    } catch (e) { console.warn('CFBD school sync unavailable:', e); }
+  }
   const portalFinancials = canMoney() ? await q(sb.from('portal_offer_financials').select('*')) : [];
   const deals = canMoney() ? await q(sb.from('deals').select('*')) : await q(sb.rpc('deals_overview'));
   const stats = await q(sb.from('athlete_stats').select('*').order('season', { ascending: false }));
@@ -125,8 +135,8 @@ async function load() {
     const parts = (p.full_name || '').split(/\s+/).filter(Boolean);
     PEOPLE[p.id] = { ...p, name: first, ini: (parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : first.slice(0, 2)).toUpperCase() };
   });
-  SCHOOLS = schools; PORTAL_OFFERS = (portalOffers || []).map(o => ({ ...o, nil_value_cents: portalFinancials.find(f => f.offer_id === o.id)?.nil_value_cents ?? null }));
-  const sName = id => schools.find(s => s.id === id)?.name || '';
+  SCHOOLS = schoolRows; PORTAL_OFFERS = (portalOffers || []).map(o => ({ ...o, nil_value_cents: portalFinancials.find(f => f.offer_id === o.id)?.nil_value_cents ?? null }));
+  const sName = id => schoolRows.find(s => s.id === id)?.name || '';
   const now = Date.now();
   A = athletes.map(a => {
     const p = portal.find(x => x.athlete_id === a.id);
