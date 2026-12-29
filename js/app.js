@@ -1290,6 +1290,31 @@ function inviteForm(a) {
     await refresh('Access removed');
   }) : null);
 }
+async function sendContractToPortal(id) {
+  const k = CONTRACTS.find(x => x.id === id); if (!k) return;
+  if (!k.file_path) { toast('Upload the contract PDF to the vault before sending it for signature.'); return; }
+  if (k.status === 'signed' || k.esign_envelope_id) { toast('This contract already has a completed or active e-signature record.'); return; }
+  try {
+    let portalId = k.portal_contract_id || null;
+    if (portalId) {
+      throwIf(await sb.from('portal_contracts').update({ published: true }).eq('id', portalId));
+    } else {
+      const { data: file, error } = await sb.storage.from('athlete-files').download(k.file_path);
+      if (error || !file) throw error || new Error('Could not read the contract PDF.');
+      const path = 'portal/' + k.athlete_id + '/' + Date.now() + '-' + safeName(k.title + '.pdf');
+      throwIf(await sb.storage.from('athlete-files').upload(path, file, { contentType: 'application/pdf' }));
+      const made = throwIf(await sb.from('portal_contracts').insert({
+        athlete_id: k.athlete_id, title: k.title, file_path: path, published: true, created_by: me.id
+      }).select('id').single());
+      portalId = made.id;
+    }
+    throwIf(await sb.from('contracts').update({
+      portal_contract_id: portalId, status: 'sent', esign_provider: 'DocuSeal'
+    }).eq('id', k.id));
+    await refresh('Published to the athlete portal. The athlete can sign there; guardian and Chris Rogers are invited in order.');
+  } catch (e) { fail(e, 'Could not publish this contract for signing'); }
+}
+
 async function portalUpload(a) {
   const file = await pickFile('.pdf,application/pdf'); if (!file) return;
   if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) { toast('Use a PDF.'); return; }
@@ -1298,21 +1323,40 @@ async function portalUpload(a) {
     { id: 'title', label: 'Title they see', value: 'NIL Management Agreement', req: true, wide: true },
     { id: 'show', label: 'Show it on ' + a.first + '\'s page now', type: 'checkbox', value: false }
   ], async v => {
-    const path = 'portal/' + a.id + '/' + Date.now() + '-' + safeName(file.name);
-    throwIf(await sb.storage.from('athlete-files').upload(path, file, { contentType: 'application/pdf' }));
-    throwIf(await sb.from('portal_contracts').insert({ athlete_id: a.id, title: v.title, file_path: path, published: !!v.show }));
-    await refresh(v.show ? 'Contract is on ' + a.first + '\'s page' : 'Uploaded and hidden. Choose Show it when it\'s ready.');
+    const stamp = Date.now(), fileName = safeName(file.name);
+    const vaultPath = 'contracts/' + a.id + '/' + stamp + '-' + fileName;
+    const portalPath = 'portal/' + a.id + '/' + stamp + '-' + fileName;
+    let portalId = null;
+    try {
+      throwIf(await sb.storage.from('athlete-files').upload(vaultPath, file, { contentType: 'application/pdf' }));
+      throwIf(await sb.storage.from('athlete-files').upload(portalPath, file, { contentType: 'application/pdf' }));
+      const portalRow = throwIf(await sb.from('portal_contracts').insert({
+        athlete_id: a.id, title: v.title, file_path: portalPath, published: !!v.show, created_by: me.id
+      }).select('id').single());
+      portalId = portalRow.id;
+      throwIf(await sb.from('contracts').insert({
+        athlete_id: a.id, portal_contract_id: portalId, title: v.title, kind: 'agency',
+        counterparty: 'Legacy Sports Advisors, LLC', status: v.show ? 'sent' : 'draft',
+        file_path: vaultPath, esign_provider: v.show ? 'DocuSeal' : null, created_by: me.id
+      }));
+    } catch (e) {
+      if (portalId) await sb.from('portal_contracts').delete().eq('id', portalId);
+      await sb.storage.from('athlete-files').remove([vaultPath, portalPath]);
+      throw e;
+    }
+    await refresh(v.show ? 'Contract is on ' + a.first + '\'s page and in the vault. They can sign from their athlete account.' : 'Contract is in the vault and hidden from the athlete until you publish it.');
   }, 'Upload');
 }
 function portalRemove(id) {
   const k = PCON.find(x => x.id === id); if (!k) return;
-  confirmDelete('Remove this contract from their page?', '"' + k.title + '" comes off the athlete\'s page and the file is deleted. The contract vault isn\'t touched.', 'Yes, remove it', async () => {
+  if (['pending', 'completed'].includes(k.signing_status)) { toast('This contract has an active or completed signing record. It cannot be removed from the portal.'); return; }
+  confirmDelete('Remove this contract from their page?', '"' + k.title + '" comes off the athlete\'s page. The original vault copy stays in the Contract Vault.', 'Yes, remove it', async () => {
+    throwIf(await sb.from('contracts').update({ portal_contract_id: null, status: 'draft', esign_provider: null }).eq('portal_contract_id', id));
     await sb.storage.from('athlete-files').remove([k.file_path]);
     throwIf(await sb.from('portal_contracts').delete().eq('id', id));
-    await refresh('Removed');
+    await refresh('Removed from athlete page. The vault copy is unchanged.');
   });
 }
-
 /* ---------------- actions ---------------- */
 const ACTIONS = {
   'add-portal-offer': () => { const a = current(); if (a) portalOfferForm(a); },
@@ -1792,11 +1836,11 @@ function bindView(view) {
     if ((el = g('[data-prospect]'))) { prospectForm(PROSPECTS.find(p => p.id === el.dataset.prospect)); return; }
     if ((el = g('[data-addschool]'))) { const a = current(); if (a) { el.disabled = true; run(sb.from('recruiting').upsert({ athlete_id: a.id, school_id: el.dataset.addschool, stage: 'interest' }, { onConflict: 'athlete_id,school_id' }), 'Added to ' + a.first + '\'s schools'); } return; }
     if ((el = g('[data-intel]'))) { intelForm(el.dataset.intel); return; }
-    if ((el = g('[data-esign]'))) { openForm('Send for e-signature', [{ id: 'info', label: 'E-signature needs a DocuSign (or Dropbox Sign) account connected to Legacy ARM. Until then, send the PDF from your email and mark it "Out for signature" here.', type: 'checkbox', wide: true }], async v => { if (v.info) throwIf(await sb.from('contracts').update({ status: 'sent' }).eq('id', el.dataset.esign)); await refresh(v.info ? 'Marked out for signature' : ''); }, 'Mark out for signature'); return; }
+    if ((el = g('[data-esign]'))) { sendContractToPortal(el.dataset.esign); return; }
     if ((el = g('[data-file]'))) { openFile(el.dataset.file); return; }
     if ((el = g('[data-kupload]'))) { uploadContract(el.dataset.kupload); return; }
     if ((el = g('[data-vf]'))) { vaultF = el.dataset.vf; render(); return; }
-    if ((el = g('[data-apshow]'))) { const k = PCON.find(x => x.id === el.dataset.apshow); if (k) { el.disabled = true; run(sb.from('portal_contracts').update({ published: !k.published }).eq('id', k.id), k.published ? 'Hidden from the athlete' : 'Showing on the athlete\'s page'); } return; }
+    if ((el = g('[data-apshow]'))) { const k = PCON.find(x => x.id === el.dataset.apshow); if (k) { const next = !k.published; if (!next && ['pending','completed'].includes(k.signing_status)) { toast('This contract cannot be hidden after signing has started.'); return; } el.disabled = true; (async () => { try { throwIf(await sb.from('portal_contracts').update({ published: next }).eq('id', k.id)); throwIf(await sb.from('contracts').update({ status: next ? 'sent' : 'draft', esign_provider: next ? 'DocuSeal' : null }).eq('portal_contract_id', k.id)); await refresh(next ? 'Published for athlete signing' : 'Hidden from the athlete'); } catch (e) { fail(e, 'Could not update athlete contract visibility'); } })(); } return; }
     if ((el = g('[data-aprm]'))) { portalRemove(el.dataset.aprm); return; }
     if ((el = g('[data-apq]'))) { const x = PQS.find(y => y.id === el.dataset.apq); if (x) { el.disabled = true; try { if (x.task_id) throwIf(await sb.from('tasks').update({ stage: 'done' }).eq('id', x.task_id)); await run(sb.from('contract_questions').update({ status: 'done', closed_at: new Date().toISOString(), closed_by: me.id }).eq('id', x.id), 'Marked answered'); } catch (er) { fail(er); } } return; }
     if ((el = g('[data-dealk]'))) { const a = current(), d = a?.deals.find(x => x.id === el.dataset.dealk); if (a && d) contractForm(a.id, { title: d.b + ' NIL agreement', deal: d.id, party: d.b, kind: 'nil' }); return; }
