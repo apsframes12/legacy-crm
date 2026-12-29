@@ -1690,7 +1690,10 @@ async function uploadSignedContract(id) {
       const { error } = await sb.from('portal_contracts').update({ signing_status: 'completed', signed_at: new Date().toISOString() }).eq('id', k.portal_contract_id);
       if (error) console.warn('Could not update athlete portal signing status:', error.message);
     }
-    await refresh('Signed PDF saved in the Contract Vault.');
+    const notice = await sb.functions.invoke('notify-contract-signed', { body: { contract_id: id, signed_file_path: path } });
+    await refresh(notice.error || !notice.data?.ok
+      ? 'Signed PDF saved. Admin email notification failed: ' + (notice.data?.error || notice.error?.message || 'unknown error')
+      : 'Signed PDF saved and emailed to ' + notice.data.sent_to + ' admin(s).');
   } catch (e) {
     await sb.storage.from('athlete-files').remove([path]);
     fail(e, 'Could not save the signed contract PDF');
