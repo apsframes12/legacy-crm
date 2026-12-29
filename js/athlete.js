@@ -115,7 +115,7 @@ function contractView() {
     <h2 class="seclab">Contract</h2>
     ${k ? `<section class="doc" aria-label="Contract">
       ${contracts.length > 1 ? `<div class="pick" style="padding:14px 18px 0">${contracts.map((c, i) => `<button type="button" data-c="${i}" class="${i === cur ? 'on' : ''}">${esc(c.title)}</button>`).join('')}</div>` : ''}
-      <div class="dochead"><b>${esc(k.title)}</b><div class="doc-actions"><a class="dl" id="dl" href="#" rel="noopener">Download</a>${mode === 'athlete' && !DEMO && k.published && k.signing_status !== 'completed' && !k.athlete_signed ? `<button class="btn sign-btn" id="sign-contract" type="button">${k.signing_status === 'pending' ? 'Continue signing' : 'Sign agreement'}</button>` : ''}</div></div>${mode === 'athlete' && k.signing_status === 'completed' ? `<p class="sign-note done">Fully signed and filed in the Legacy Contract Vault${k.signed_at ? ' · ' + new Date(k.signed_at).toLocaleDateString() : ''}.</p>` : ''}${mode === 'athlete' && k.athlete_signed ? `<p class="sign-note">${esc(k.signing_notice || 'Your signature is complete. The next signer will be notified.')}</p>` : ''}${k.signing_notice && !k.athlete_signed ? `<p class="sign-note error">${esc(k.signing_notice)}</p>` : ''}
+      <div class="dochead"><b>${esc(k.title)}</b><div class="doc-actions"><a class="dl" id="dl" href="#" rel="noopener">Download</a></div></div>${mode === 'athlete' ? `<p class="sign-note">To sign this agreement, use the secure DocuSeal email link sent by your agent. Once all required signatures are complete, your agent will add the signed PDF to the Contract Vault.</p>` : ''}${mode === 'athlete' && k.signing_status === 'completed' ? `<p class="sign-note done">Fully signed and filed in the Legacy Contract Vault${k.signed_at ? ' · ' + new Date(k.signed_at).toLocaleDateString() : ''}.</p>` : ''}
       <div class="pages" id="pages"><div class="loading">Opening the PDF…</div></div>
     </section>
     <aside class="ask" aria-label="Ask about the contract">
@@ -129,52 +129,10 @@ function contractView() {
   if (!k) return;
   root.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { cur = +b.dataset.c; chat = []; contractView(); });
   $('askf').onsubmit = e => { e.preventDefault(); const v = $('askin').value.trim(); if (!v) return; $('askin').value = ''; ask(v); };
-  const signButton = $('sign-contract');
-  if (signButton) signButton.onclick = () => startSigning(k, true);
   drawChat();
   showPdf(k);
   if (mode === 'athlete' && !DEMO) sb.rpc('mark_contract_viewed', { p_id: k.id }).then(() => {}, () => {});
 }
-async function startSigning(k, openForm = true) {
-  const button = $('sign-contract');
-  if (button) { button.disabled = true; button.textContent = 'Preparing…'; }
-  try {
-    const { data, error } = await sb.functions.invoke('docuseal-start-signing', { body: { portal_contract_id: k.id } });
-    if (error) {
-      let message = data?.error || error.message || 'Unable to start signing.';
-      try { if (error.context?.json) { const body = await error.context.json(); message = body?.error || message; } } catch {}
-      throw new Error(message);
-    }
-    if (data?.status === 'completed') {
-      k.signing_status = 'completed'; k.signing_notice = null; k.athlete_signed = false; contractView(); return;
-    }
-    if (data?.status === 'awaiting' || data?.status === 'awaiting_final') {
-      k.athlete_signed = true; k.signing_notice = data.message || 'Your signature is complete. The next signer will be notified.'; contractView(); return;
-    }
-    if (data?.status === 'ready' && data.embed_src) {
-      if (openForm) openSigningModal(k, data.embed_src);
-      else { k.signing_notice = 'Your signing form is still open. Choose Continue signing when you are ready to finish.'; contractView(); }
-      return;
-    }
-    throw new Error(data?.error || 'DocuSeal did not return a signing link.');
-  } catch (e) {
-    k.signing_notice = String(e?.message || 'Unable to start signing.').slice(0, 240);
-    contractView();
-  }
-}
-function openSigningModal(k, src) {
-  const modal = document.createElement('div');
-  modal.className = 'sign-modal';
-  modal.innerHTML = `<section class="sign-modal-card" role="dialog" aria-modal="true" aria-label="Sign ${esc(k.title)}">
-    <header><div><b>Sign agreement</b><span>${esc(k.title)}</span></div><button type="button" class="link" id="close-sign">Close</button></header>
-    <iframe src="${esc(src)}" title="DocuSeal signing form" allow="fullscreen"></iframe>
-  </section>`;
-  root.appendChild(modal);
-  const close = () => { modal.remove(); startSigning(k, false); };
-  modal.querySelector('#close-sign').onclick = close;
-  modal.addEventListener('click', e => { if (e.target === modal) close(); });
-}
-
 function drawChat() {
   const t = $('thread'); if (!t) return;
   t.innerHTML = chat.map(m => m.q != null ? `<div class="q">${esc(m.q)}</div>`
