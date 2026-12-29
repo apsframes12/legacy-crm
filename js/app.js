@@ -696,12 +696,12 @@ function vDeals() {
 }
 
 const KSTAT = { draft: 'var(--grey)', sent: 'var(--amber)', signed: 'var(--neon)', expired: 'var(--red)', terminated: 'var(--dim)' };
-const contractTable = (list, showA) => list.length ? `<div class="scroll"><table class="stacked"><thead><tr><th>contract</th>${showA ? '<th>athlete</th>' : ''}<th>type</th><th>status</th><th>term</th><th>value</th><th>e-sign</th><th>file</th></tr></thead><tbody>
+const contractTable = (list, showA) => list.length ? `<div class="scroll"><table class="stacked"><thead><tr><th>contract</th>${showA ? '<th>athlete</th>' : ''}<th>type</th><th>status</th><th>term</th><th>value</th><th>e-sign</th><th>original file</th><th>signed copy</th></tr></thead><tbody>
   ${list.map(k => { const a = byId(k.athlete_id), end = offset(k.end_date); return `<tr><td><div class="nm">${esc(k.title)}</div><span class="mono">${esc((k.counterparty || '').toLowerCase())}</span></td>${showA ? `<td>${a ? `<a href="#a-${a.id}">${esc(fullName(a))}</a>` : ''}</td>` : ''}<td>${esc(({ agency: 'Agency', nil: 'NIL', marketing: 'Marketing', endorsement: 'Endorsement' })[k.kind] || cap(k.kind))}</td><td>${st(KSTAT[k.status] || 'var(--grey)', cap(k.status))}</td>
     <td class="mono" style="color:${k.status === 'signed' && end != null && end >= 0 && end <= 45 ? 'var(--amber)' : 'inherit'}">${k.start_date ? fmt(offset(k.start_date)).toLowerCase() : ''}${k.end_date ? ' → ' + fmt(end).toLowerCase() : ''}</td>
     <td>${k.value_cents != null ? `<span class="money">${money(k.value_cents / 100)}</span>` : '<span class="mono">–</span>'}</td>
     <td>${k.esign_provider ? `<span class="tag">${esc(k.esign_provider.toLowerCase())}</span>` : `<button class="btn sm" type="button" data-esign="${k.id}">Send to sign</button>`}</td>
-    <td>${k.file_path ? `<button class="btn sm" type="button" data-file="${esc(k.file_path)}">Open</button>` : `<button class="btn sm" type="button" data-kupload="${k.id}">Upload</button>`}</td></tr>`; }).join('')}</tbody></table></div>` : empty('No contracts yet.');
+    <td>${k.file_path ? `<button class="btn sm" type="button" data-file="${esc(k.file_path)}">Open</button>` : `<button class="btn sm" type="button" data-kupload="${k.id}">Upload</button>`}</td><td>${k.signed_file_path ? `<button class="btn sm" type="button" data-file="${esc(k.signed_file_path)}">Open signed PDF</button>` : `<button class="btn sm" type="button" data-signed-upload="${k.id}">Upload signed PDF</button>`}</td></tr>`; }).join('')}</tbody></table></div>` : empty('No contracts yet.');
 const LEGACYK = k => k.kind === 'agency';
 const VF = [['all', 'Everything'], ['legacy', 'Agreements with Legacy'], ['nil', 'NIL and brand deals'], ['expiring', 'Ending in 60 days'], ['nofile', 'Missing a file'], ['out', 'Out for signature']];
 const vaultMatch = k => vaultF === 'legacy' ? LEGACYK(k) : vaultF === 'nil' ? !LEGACYK(k) : vaultF === 'expiring' ? (() => { const e = offset(k.end_date); return k.status === 'signed' && e != null && e >= 0 && e <= 60; })() : vaultF === 'nofile' ? !k.file_path : vaultF === 'out' ? k.status === 'sent' : true;
@@ -1677,6 +1677,26 @@ function contractForm(athleteId, pre = {}) {
     await refresh('Contract added');
   });
 }
+
+async function uploadSignedContract(id) {
+  const k = CONTRACTS.find(x => x.id === id); if (!k) return;
+  const file = await pickFile('.pdf,application/pdf'); if (!file) return;
+  if (!/pdf$/i.test(file.type) && !/\\.pdf$/i.test(file.name)) { toast('Use a PDF.'); return; }
+  const path = 'contracts/' + k.athlete_id + '/signed-' + Date.now() + '-' + safeName(file.name);
+  try {
+    throwIf(await sb.storage.from('athlete-files').upload(path, file, { contentType: 'application/pdf' }));
+    throwIf(await sb.from('contracts').update({ signed_file_path: path, status: 'signed', signed_on: iso(today()) }).eq('id', id));
+    if (k.portal_contract_id) {
+      const { error } = await sb.from('portal_contracts').update({ signing_status: 'completed', signed_at: new Date().toISOString() }).eq('id', k.portal_contract_id);
+      if (error) console.warn('Could not update athlete portal signing status:', error.message);
+    }
+    await refresh('Signed PDF saved in the Contract Vault.');
+  } catch (e) {
+    await sb.storage.from('athlete-files').remove([path]);
+    fail(e, 'Could not save the signed contract PDF');
+  }
+}
+
 async function uploadContract(id) {
   const k = CONTRACTS.find(x => x.id === id); if (!k) return;
   const file = await pickFile('.pdf,.doc,.docx,image/*'); if (!file) return;
@@ -1900,6 +1920,7 @@ function bindView(view) {
     if ((el = g('[data-esign]'))) { sendContractToPortal(el.dataset.esign); return; }
     if ((el = g('[data-file]'))) { openFile(el.dataset.file); return; }
     if ((el = g('[data-kupload]'))) { uploadContract(el.dataset.kupload); return; }
+    if ((el = g('[data-signed-upload]'))) { uploadSignedContract(el.dataset.signedUpload); return; }
     if ((el = g('[data-vf]'))) { vaultF = el.dataset.vf; render(); return; }
     if ((el = g('[data-apshow]'))) { const k = PCON.find(x => x.id === el.dataset.apshow); if (k) { const next = !k.published; if (!next && ['pending','completed'].includes(k.signing_status)) { toast('This contract cannot be hidden after signing has started.'); return; } el.disabled = true; (async () => { try { throwIf(await sb.from('portal_contracts').update({ published: next }).eq('id', k.id)); throwIf(await sb.from('contracts').update({ status: next ? 'sent' : 'draft', esign_provider: next ? 'DocuSeal' : null }).eq('portal_contract_id', k.id)); await refresh(next ? 'Published for athlete signing' : 'Hidden from the athlete'); } catch (e) { fail(e, 'Could not update athlete contract visibility'); } })(); } return; }
     if ((el = g('[data-aprm]'))) { portalRemove(el.dataset.aprm); return; }
