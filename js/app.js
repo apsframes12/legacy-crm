@@ -1366,7 +1366,7 @@ async function sendContractToPortal(id) {
 
 async function portalUpload(a) {
   const file = await pickFile('.pdf,application/pdf'); if (!file) return;
-  if (!/pdf$/i.test(file.type) && !/\\.pdf$/i.test(file.name)) { toast('Use a PDF.'); return; }
+  if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) { toast('Use a PDF.'); return; }
   openForm('Contract for ' + a.first + '\'s athlete page', [
     { id: 'info', type: 'note', wide: true, value: file.name + '. Free DocuSeal Basic signing workflow (10 signature-request emails/month): publish it here, then send it from DocuSeal Basic. The athlete signs from DocuSeal’s secure email link.' },
     { id: 'title', label: 'Title they see', value: 'NIL Management Agreement', req: true, wide: true },
@@ -1681,7 +1681,7 @@ function contractForm(athleteId, pre = {}) {
 async function uploadSignedContract(id) {
   const k = CONTRACTS.find(x => x.id === id); if (!k) return;
   const file = await pickFile('.pdf,application/pdf'); if (!file) return;
-  if (!/pdf$/i.test(file.type) && !/\\.pdf$/i.test(file.name)) { toast('Use a PDF.'); return; }
+  if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) { toast('Use a PDF.'); return; }
   const path = 'contracts/' + k.athlete_id + '/signed-' + Date.now() + '-' + safeName(file.name);
   try {
     throwIf(await sb.storage.from('athlete-files').upload(path, file, { contentType: 'application/pdf' }));
