@@ -137,7 +137,7 @@ async function load() {
     });
     const dob = dobs.find(d => d.athlete_id === a.id)?.date_of_birth || null;
     return {
-      id: a.id, first: a.first_name, last: a.last_name, pos: a.position || '', raw: a, book: a.book_id || null, books: ABM.filter(m => m.athlete_id === a.id).map(m => m.book_id), rstat: a.roster_status || null, prio: a.priority ?? null,
+      id: a.id, first: a.first_name, last: a.last_name, pos: a.position || '', raw: a, book: a.book_id || null, books: ABM.filter(m => m.athlete_id === a.id && !m.removed_at).map(m => m.book_id), rstat: a.roster_status || null, prio: a.priority ?? null,
       lvl: a.level === 'high_school' ? 'hs' : a.level, school: sName(a.current_school_id), schoolId: a.current_school_id, elig: a.eligibility_left, cls: a.grad_year,
       ht: ht(a.height_inches), wt: a.weight_lbs, num: a.jersey_number || '', home: a.hometown || '',
       contact: a.last_contacted_at ? -Math.floor((now - new Date(a.last_contacted_at)) / 864e5) : null, every: a.contact_every_days || 14,
@@ -1823,7 +1823,7 @@ function bindView(view) {
     if ((el = g('[data-tf]'))) { tfilter = el.dataset.tf; render(); return; }
     if ((el = g('[data-tab]'))) { ptab = el.dataset.tab; render(); return; }
     if ((el = g('[data-bmdel]'))) { run(sb.from('book_members').delete().eq('book_id', el.dataset.bid).eq('user_id', el.dataset.bmdel), pname(el.dataset.bmdel) + ' taken off ' + bookName(el.dataset.bid)); return; }
-    if ((el = g('[data-athletebookdel]'))) { const bid = el.dataset.athletebookdel, aid = el.dataset.abid, listName = bookName(bid); if (!confirm('Remove ' + fullName(byId(aid)) + ' from ' + listName + '? This will not delete the athlete or remove them from any other list.')) return; run(sb.rpc('remove_athlete_from_book', { p_athlete_id: aid, p_book_id: bid }), 'Removed from ' + listName); return; }
+    if ((el = g('[data-athletebookdel]'))) { const bid = el.dataset.athletebookdel, aid = el.dataset.abid, listName = bookName(bid); if (!confirm('Remove ' + fullName(byId(aid)) + ' from ' + listName + '? This will not delete the athlete or remove them from any other list.')) return; run(sb.from('athlete_book_memberships').update({ removed_at: new Date().toISOString() }).eq('athlete_id', aid).eq('book_id', bid).is('removed_at', null), 'Removed from ' + listName); return; }
     if ((el = g('[data-offer-hat]'))) { selectedPortalOffer = selectedPortalOffer === el.dataset.offerHat ? null : el.dataset.offerHat; render(); return; }
     if ((el = g('[data-sharedel]'))) { run(sb.from('athlete_shares').delete().eq('athlete_id', el.dataset.said).eq('user_id', el.dataset.sharedel), 'Stopped sharing with ' + pname(el.dataset.sharedel)); return; }
     if ((el = g('[data-rmove]'))) { moveRoster(el.dataset.rmove, +el.dataset.dir); return; }
@@ -1907,7 +1907,7 @@ function bindView(view) {
   view.addEventListener('change', e => {
     const t = e.target;
     if (t.dataset.bmadd) { if (t.value) run(sb.from('book_members').insert({ book_id: t.dataset.bmadd, user_id: t.value }), pname(t.value) + ' added to ' + bookName(t.dataset.bmadd)); return; }
-    if (t.dataset.athletebookadd) { if (t.value) run(sb.rpc('add_athlete_to_book', { p_athlete_id: t.dataset.athletebookadd, p_book_id: t.value }), fullName(byId(t.dataset.athletebookadd)) + ' added to ' + bookName(t.value)); return; }
+    if (t.dataset.athletebookadd) { if (t.value) run(sb.from('athlete_book_memberships').upsert({ athlete_id: t.dataset.athletebookadd, book_id: t.value, removed_at: null }, { onConflict: 'athlete_id,book_id' }), fullName(byId(t.dataset.athletebookadd)) + ' added to ' + bookName(t.value)); return; }
     if (t.dataset.shareadd) { if (t.value) run(sb.from('athlete_shares').insert({ athlete_id: t.dataset.shareadd, user_id: t.value }), 'Shared with ' + pname(t.value)); return; }
     if (t.dataset.rstat) { const a = byId(t.dataset.rstat); if (a) { a.rstat = t.value || null; const o = (RSTAT[a.lvl] || []).find(x => x[0] === a.rstat); const lab = t.closest('.rstat'); if (lab && o) { lab.style.setProperty('--sc', o[2]); t.querySelector('option[value=""]')?.remove(); } run(sb.from('athletes').update({ roster_status: a.rstat }).eq('id', a.id), fullName(a) + ': ' + (o ? o[1].toLowerCase() : 'status cleared')); } return; }
     if (t.dataset.tcol) { const v = t.value.toUpperCase(), s = SCHOOLS.find(x => x.id === t.dataset.tsch); if (s && isHex(v)) { s[t.dataset.tcol] = v; if (t.dataset.tcol === 'color_secondary' && !isHex(s.color_primary)) s.color_primary = '#2A2A2E'; run(sb.from('schools').update({ color_primary: s.color_primary, color_secondary: s.color_secondary || null }).eq('id', s.id), s.name + ' colors saved'); } return; }
