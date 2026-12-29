@@ -78,7 +78,7 @@ async function load() {
   if (!isStaff()) return;
   const [profiles, schools, athletes, portal, recruiting, contacts, updates, tasks, keydates, alerts, fit, intel, accts, snaps, posts, media, queue, prospects, partners, portalOffers] = await Promise.all([
     q(sb.from('profiles').select('*').order('created_at')),
-    q(sb.from('schools').select('id,name,kind,roster_url,color_primary,color_secondary')),
+    q(sb.from('schools').select('id,name,kind,roster_url,color_primary,color_secondary,conference,division,logo_url')),
     q(sb.from('athletes').select('*').order('last_name')),
     q(sb.from('portal_entries').select('*').order('created_at', { ascending: false })),
     q(sb.from('recruiting').select('*')),
@@ -900,7 +900,7 @@ function portalOfferTable(a, offers) {
    const primary = isHex(school?.color_primary) ? school.color_primary : '#243b67';
    const secondary = isHex(school?.color_secondary) ? school.color_secondary : '#ffffff';
    return `<button type="button" class="offer-hat${selectedPortalOffer === o.id ? ' selected' : ''}" data-offer-hat="${o.id}" aria-pressed="${selectedPortalOffer === o.id}" aria-label="View ${esc(name)} offer details">
-     <span class="hat-art" style="--hat-color:${primary};--hat-trim:${secondary}"><span class="hat-crown"></span><span class="hat-mark">${esc(initials)}</span><span class="hat-brim"></span></span>
+     <span class="hat-art" style="--hat-color:${primary};--hat-trim:${secondary}"><span class="hat-crown"></span><span class="hat-mark">${school?.logo_url ? `<img src="${esc(school.logo_url)}" alt="" loading="lazy">` : esc(initials)}</span><span class="hat-brim"></span></span>
      <span class="hat-school">${esc(name)}</span>
    </button>`;
  }).join('');
@@ -908,6 +908,8 @@ function portalOfferTable(a, offers) {
  const school = selected && SCHOOLS.find(x => x.id === selected.school_id);
  const detail = selected ? `<div class="offer-hat-detail">
    <div><span class="mono">Competition level</span><b>${esc(selected.competition_level || '–')}</b></div>
+   <div><span class="mono">Conference</span><b>${esc(school?.conference || 'Not recorded')}</b></div>
+   <div><span class="mono">Division</span><b>${esc(school?.division || 'Not recorded')}</b></div>
    <div><span class="mono">NIL value</span><b>${!canMoney() ? 'Restricted' : selected.nil_value_cents != null ? money(selected.nil_value_cents / 100) : 'Not disclosed'}</b></div>
    <div><span class="mono">Scholarship</span><b>${esc(selected.scholarship_status || 'Unknown')}</b></div>
    <div><span class="mono">Expected role</span><b>${esc(selected.expected_role || 'Undetermined')}</b></div>
