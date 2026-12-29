@@ -601,14 +601,20 @@ async function moveRoster(id, dir) {
   rosterSort = 'priority';
   render();
   try {
-    const results = await Promise.all(changed.map(x =>
-      sb.from('athletes').update({ priority: x.n }).eq('id', x.a.id).select('id')
-    ));
-    const failed = results.find(r => r.error || !r.data?.length);
-    if (failed) throw failed.error || new Error('A roster priority update was blocked by database permissions.');
+    // Save the two swapped rows sequentially so a transient failure cannot leave a partial order.
+    for (const x of changed) {
+      const result = await sb.from('athletes').update({ priority: x.n }).eq('id', x.a.id).select('id');
+      if (result.error || !result.data?.length) throw result.error || new Error('A roster priority update was blocked by database permissions.');
+    }
   } catch (e) {
-    previous.forEach(x => { x.a.prio = x.prio; });
-    fail(e, 'Could not save roster order');
+    // Restore the persisted values too; restoring only local state would leave the roster half-reordered.
+    let rollbackError = null;
+    for (const x of previous) {
+      const result = await sb.from('athletes').update({ priority: x.prio }).eq('id', x.a.id).select('id');
+      if (result.error || !result.data?.length) rollbackError = result.error || new Error('A previous roster priority could not be restored.');
+      x.a.prio = x.prio;
+    }
+    fail(rollbackError ? new Error(String(e?.message || e) + ' The database rollback also needs attention: ' + String(rollbackError?.message || rollbackError)) : e, 'Could not save roster order');
     await refresh();
   } finally {
     rosterSaving = false;
