@@ -1328,25 +1328,39 @@ async function sendContractToPortal(id) {
   const k = CONTRACTS.find(x => x.id === id); if (!k) return;
   if (!k.file_path) { toast('Upload the contract PDF to the vault before sending it for signature.'); return; }
   if (k.status === 'signed' || k.esign_envelope_id) { toast('This contract already has a completed or active e-signature record.'); return; }
-  try {
-    let portalId = k.portal_contract_id || null;
-    if (portalId) {
-      throwIf(await sb.from('portal_contracts').update({ published: true }).eq('id', portalId));
-    } else {
-      const { data: file, error } = await sb.storage.from('athlete-files').download(k.file_path);
-      if (error || !file) throw error || new Error('Could not read the contract PDF.');
-      const path = 'portal/' + k.athlete_id + '/' + Date.now() + '-' + safeName(k.title + '.pdf');
-      throwIf(await sb.storage.from('athlete-files').upload(path, file, { contentType: 'application/pdf' }));
-      const made = throwIf(await sb.from('portal_contracts').insert({
-        athlete_id: k.athlete_id, title: k.title, file_path: path, published: true, created_by: me.id
-      }).select('id').single());
-      portalId = made.id;
+  const existingPortal = k.portal_contract_id ? PCON.find(x => x.id === k.portal_contract_id) : null;
+  openForm('Publish contract for signing', [
+    { id: 'template_note', type: 'note', wide: true, value: 'Create adult and minor templates from this same PDF in the DocuSeal dashboard, add the Athlete, Parent/Guardian (minor only), and Company signing fields, then enter each template ID here. The CRM uses DocuSeal’s standard submission API; it does not require Pro-only PDF template creation.' },
+    { id: 'adult_template_id', label: 'DocuSeal adult template ID', type: 'number', req: true, value: existingPortal?.docuseal_adult_template_id || '' },
+    { id: 'minor_template_id', label: 'DocuSeal minor template ID', type: 'number', req: true, value: existingPortal?.docuseal_minor_template_id || '' }
+  ], async v => {
+    const adultTemplateId = Number(v.adult_template_id), minorTemplateId = Number(v.minor_template_id);
+    if (!Number.isSafeInteger(adultTemplateId) || adultTemplateId <= 0 || !Number.isSafeInteger(minorTemplateId) || minorTemplateId <= 0) {
+      throw new Error('Enter both valid numeric DocuSeal template IDs.');
     }
-    throwIf(await sb.from('contracts').update({
-      portal_contract_id: portalId, status: 'sent', esign_provider: 'DocuSeal'
-    }).eq('id', k.id));
-    await refresh('Published to the athlete portal. The athlete can sign there; guardian and Chris Rogers are invited in order.');
-  } catch (e) { fail(e, 'Could not publish this contract for signing'); }
+    try {
+      let portalId = k.portal_contract_id || null;
+      if (portalId) {
+        throwIf(await sb.from('portal_contracts').update({
+          published: true, docuseal_adult_template_id: adultTemplateId, docuseal_minor_template_id: minorTemplateId
+        }).eq('id', portalId));
+      } else {
+        const { data: file, error } = await sb.storage.from('athlete-files').download(k.file_path);
+        if (error || !file) throw error || new Error('Could not read the contract PDF.');
+        const path = 'portal/' + k.athlete_id + '/' + Date.now() + '-' + safeName(k.title + '.pdf');
+        throwIf(await sb.storage.from('athlete-files').upload(path, file, { contentType: 'application/pdf' }));
+        const made = throwIf(await sb.from('portal_contracts').insert({
+          athlete_id: k.athlete_id, title: k.title, file_path: path, published: true, created_by: me.id,
+          docuseal_adult_template_id: adultTemplateId, docuseal_minor_template_id: minorTemplateId
+        }).select('id').single());
+        portalId = made.id;
+      }
+      throwIf(await sb.from('contracts').update({
+        portal_contract_id: portalId, status: 'sent', esign_provider: 'DocuSeal'
+      }).eq('id', k.id));
+      await refresh('Published to the athlete portal. The athlete can sign there; guardian and Chris Rogers are invited in order.');
+    } catch (e) { fail(e, 'Could not publish this contract for signing'); }
+  }, 'Publish');
 }
 
 async function portalUpload(a) {
@@ -1355,8 +1369,17 @@ async function portalUpload(a) {
   openForm('Contract for ' + a.first + '\'s athlete page', [
     { id: 'info', type: 'note', wide: true, value: file.name + '. It stays hidden from ' + a.first + ' until you choose Show it.' },
     { id: 'title', label: 'Title they see', value: 'NIL Management Agreement', req: true, wide: true },
+    { id: 'adult_template_id', label: 'DocuSeal adult template ID', type: 'number', value: '' },
+    { id: 'minor_template_id', label: 'DocuSeal minor template ID', type: 'number', value: '' },
     { id: 'show', label: 'Show it on ' + a.first + '\'s page now', type: 'checkbox', value: false }
   ], async v => {
+    const adultTemplateId = v.adult_template_id ? Number(v.adult_template_id) : null;
+    const minorTemplateId = v.minor_template_id ? Number(v.minor_template_id) : null;
+    if (v.show && (!Number.isSafeInteger(adultTemplateId) || adultTemplateId <= 0 || !Number.isSafeInteger(minorTemplateId) || minorTemplateId <= 0)) {
+      throw new Error('To publish now, enter both adult and minor DocuSeal template IDs. You can leave them blank if you keep this contract hidden.');
+    }
+    if (adultTemplateId != null && (!Number.isSafeInteger(adultTemplateId) || adultTemplateId <= 0)) throw new Error('Adult template ID must be a positive whole number.');
+    if (minorTemplateId != null && (!Number.isSafeInteger(minorTemplateId) || minorTemplateId <= 0)) throw new Error('Minor template ID must be a positive whole number.');
     const stamp = Date.now(), fileName = safeName(file.name);
     const vaultPath = 'contracts/' + a.id + '/' + stamp + '-' + fileName;
     const portalPath = 'portal/' + a.id + '/' + stamp + '-' + fileName;
@@ -1365,7 +1388,8 @@ async function portalUpload(a) {
       throwIf(await sb.storage.from('athlete-files').upload(vaultPath, file, { contentType: 'application/pdf' }));
       throwIf(await sb.storage.from('athlete-files').upload(portalPath, file, { contentType: 'application/pdf' }));
       const portalRow = throwIf(await sb.from('portal_contracts').insert({
-        athlete_id: a.id, title: v.title, file_path: portalPath, published: !!v.show, created_by: me.id
+        athlete_id: a.id, title: v.title, file_path: portalPath, published: !!v.show, created_by: me.id,
+        docuseal_adult_template_id: adultTemplateId, docuseal_minor_template_id: minorTemplateId
       }).select('id').single());
       portalId = portalRow.id;
       throwIf(await sb.from('contracts').insert({
