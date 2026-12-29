@@ -139,7 +139,16 @@ Deno.serve(async (req) => {
       const { data: pdf, error: pdfError } = await admin.storage.from("athlete-files").download(contract.file_path);
       if (pdfError || !pdf) return json({ error: "The original contract PDF could not be opened." }, 422);
       const bytes = new Uint8Array(await pdf.arrayBuffer());
-      if (bytes.byteLength < 100 || bytes.byteLength > 20_000_000) return json({ error: "The contract PDF is empty or too large to send for signing." }, 413);
+      if (bytes.byteLength < 100 || bytes.byteLength > 20_000_000 || new TextDecoder().decode(bytes.slice(0, 5)) !== "%PDF-") {
+        return json({ error: "The contract PDF is empty, invalid, or too large to send for signing." }, 413);
+      }
+      // These signature coordinates were mapped against the exact five-page LSA NIL agreement
+      // supplied for this CRM. Do not place signatures on an unrelated PDF.
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+      const pdfHash = Array.from(digest).map(x => x.toString(16).padStart(2, "0")).join("");
+      if (pdfHash !== "eeed98a6c49d206c84dbccf6cae5431c418296a18caa6ba7ee23330e235df981") {
+        return json({ error: "This PDF is not the exact LSA NIL agreement used to map the signature fields. Ask an admin to map this document before sending it for signing." }, 409);
+      }
       const template = await docuseal("/templates/pdf", apiKey, "POST", {
         name: contract.title + (isMinor ? " — Minor signing" : " — Adult signing"),
         external_id: externalId,
