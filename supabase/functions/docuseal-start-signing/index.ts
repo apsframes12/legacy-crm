@@ -44,16 +44,14 @@ function signingFields(isMinor: boolean) {
   const fields: any[] = [
     { name: "Company Signature", type: "signature", role: "Company", required: true, areas: [{ page: 4, x: 0.15, y: 0.725, w: 0.36, h: 0.028 }] },
     { name: "Company Date", type: "date", role: "Company", required: true, areas: [{ page: 4, x: 0.16, y: 0.782, w: 0.34, h: 0.025 }] },
-    { name: "Athlete Signature", type: "signature", role: "Athlete", required: true, areas: [{ page: 4, x: 0.19, y: 0.838, w: 0.32, h: 0.027 }] },
-    { name: "Athlete Name", type: "text", role: "Athlete", required: true, areas: [{ page: 4, x: 0.19, y: 0.862, w: 0.32, h: 0.024 }] },
-    { name: "Athlete Date", type: "date", role: "Athlete", required: true, areas: [{ page: 4, x: 0.19, y: 0.885, w: 0.32, h: 0.024 }] },
+    { name: "Athlete Signature", type: "signature", role: "Athlete", required: true, areas: [{ page: 4, x: 0.175, y: 0.833, w: 0.325, h: 0.025 }] },
+    { name: "Athlete Date", type: "date", role: "Athlete", required: true, areas: [{ page: 4, x: 0.18, y: 0.868, w: 0.32, h: 0.025 }] },
   ];
   if (isMinor) {
     fields.push(
-      { name: "Guardian Signature", type: "signature", role: "Parent/Guardian", required: true, areas: [{ page: 5, x: 0.20, y: 0.118, w: 0.30, h: 0.027 }] },
-      { name: "Guardian Name", type: "text", role: "Parent/Guardian", required: true, areas: [{ page: 5, x: 0.20, y: 0.143, w: 0.30, h: 0.024 }] },
-      { name: "Guardian Relationship", type: "text", role: "Parent/Guardian", required: false, areas: [{ page: 5, x: 0.20, y: 0.166, w: 0.30, h: 0.024 }] },
-      { name: "Guardian Date", type: "date", role: "Parent/Guardian", required: true, areas: [{ page: 5, x: 0.20, y: 0.190, w: 0.30, h: 0.024 }] },
+      { name: "Guardian Signature", type: "signature", role: "Parent/Guardian", required: true, areas: [{ page: 5, x: 0.18, y: 0.110, w: 0.32, h: 0.025 }] },
+      { name: "Guardian Relationship", type: "text", role: "Parent/Guardian", required: false, areas: [{ page: 5, x: 0.23, y: 0.146, w: 0.27, h: 0.025 }] },
+      { name: "Guardian Date", type: "date", role: "Parent/Guardian", required: true, areas: [{ page: 5, x: 0.18, y: 0.165, w: 0.32, h: 0.025 }] },
     );
   }
   return fields;
@@ -158,12 +156,12 @@ Deno.serve(async (req) => {
 
     const submitters: any[] = [
       { role: "Athlete", name: athleteName, email: user.email, external_id: "athlete:" + athlete.id, send_email: false,
-        values: { "Athlete Name": athleteName } },
+        values: {} },
     ];
     if (isMinor) {
       submitters.push({ role: "Parent/Guardian", name: guardianName, email: String(privateInfo.guardian_email).trim(),
         external_id: "guardian:" + athlete.id, send_email: true,
-        values: { "Guardian Name": guardianName, "Guardian Relationship": "Parent/Guardian" } });
+        values: { "Guardian Relationship": "Parent/Guardian" } });
     }
     submitters.push({ role: "Company", name: company.full_name || "Chris Rogers", email: company.email,
       external_id: "company:chris-rogers", send_email: true });
