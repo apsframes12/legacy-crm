@@ -4,7 +4,7 @@ Legacy ARM (athlete relationship management) for Legacy Sports Advisors: transfe
 
 - **App:** plain HTML, CSS and JavaScript (`index.html`, `css/`, `js/`). No build step, so GitHub Pages serves it as is.
 - **Data and logins:** Supabase project `legacy-crm`. Every table is locked with row-level security, so the public key in `js/config.js` can't read anything without a team login.
-- **Database setup:** `supabase/setup.sql`, followed by migrations `v2` through `v9` in order. Before using the new transfer-offer panel, apply `supabase/migration-v9-portal-offers.sql` in the Supabase SQL Editor. It adds team-shared offer records, keeps NIL amounts in a finance-permission-only table, and links recruiting visits to calendar dates to prevent duplicates.
+- **Database setup:** `supabase/setup.sql`, followed by migrations `v2` through `v10` in order. Apply `supabase/migration-v10-signed-contracts.sql` to add the signed-PDF path used by the free DocuSeal Basic workflow. Before using the new transfer-offer panel, apply `supabase/migration-v9-portal-offers.sql` in the Supabase SQL Editor. It adds team-shared offer records, keeps NIL amounts in a finance-permission-only table, and links recruiting visits to calendar dates to prevent duplicates.
 - **Files:** private Supabase Storage bucket `athlete-files` (media and contracts).
 
 ## Who sees what
