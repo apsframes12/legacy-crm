@@ -48,11 +48,11 @@ const dealCol = s => s === 'active' || s === 'signed' ? 'var(--neon)' : s === 'c
 
 /* ---------------- state ---------------- */
 let session = null, me = null;
-let PEOPLE = {}, A = [], SCHOOLS = [], TASKS = [], UPDATES = [], KEYDATES = [], ALERTS = [];
+let PEOPLE = {}, A = [], SCHOOLS = [], TASKS = [], UPDATES = [], KEYDATES = [], ALERTS = [], PORTAL_OFFERS = [];
 let INTEL = [], PROSPECTS = [], CONTRACTS = [], QUEUE = [], MEDIA = [], PARTNERS = [];
-let BOOKS = [], BMEM = [], SHARES = [], WAITING = [];
-let PCON = [], PINV = [], PLOG = [], PQS = [], QA = [], qaF = 'review';
-let calSeenTask = false, vaultF = 'all', hlevel = 'all', tfilter = 'mine', ptab = 'overview', calMonth = 0, calTypes = null, rosterSort = 'priority';
+let BOOKS = [], BMEM = [], SHARES = [], ABM = [], WAITING = [];
+let PCON = [], PINV = [], PLOG = [], PQS = [];
+let calSeenTask = false, vaultF = 'all', hlevel = 'all', tfilter = 'mine', ptab = 'overview', calMonth = 0, calTypes = null, rosterSort = 'priority', rosterSaving = false, selectedPortalOffer = null;
 const canMoney = () => !!me && (me.role === 'admin' || me.can_view_finances);
 const canPrivate = () => !!me && (me.role === 'admin' || me.can_view_private);
 const isAdmin = () => !!me && me.role === 'admin';
@@ -76,7 +76,7 @@ async function load() {
   if (!me) return;
   if (me.role === 'partner') return loadPartner(q);
   if (!isStaff()) return;
-  const [profiles, schools, athletes, portal, recruiting, contacts, updates, tasks, keydates, alerts, fit, intel, accts, snaps, posts, media, queue, prospects, partners] = await Promise.all([
+  const [profiles, schools, athletes, portal, recruiting, contacts, updates, tasks, keydates, alerts, fit, intel, accts, snaps, posts, media, queue, prospects, partners, portalOffers] = await Promise.all([
     q(sb.from('profiles').select('*').order('created_at')),
     q(sb.from('schools').select('id,name,kind,roster_url,color_primary,color_secondary')),
     q(sb.from('athletes').select('*').order('last_name')),
@@ -95,8 +95,10 @@ async function load() {
     q(sb.from('media').select('*').order('created_at', { ascending: false })),
     q(sb.from('content_queue').select('*').order('created_at', { ascending: false })),
     q(sb.from('prospects').select('*').order('created_at', { ascending: false })),
-    q(sb.from('athlete_partners').select('*'))
+    q(sb.from('athlete_partners').select('*')),
+    q(sb.from('portal_offers').select('*').order('created_at', { ascending: false }))
   ]);
+  const portalFinancials = canMoney() ? await q(sb.from('portal_offer_financials').select('*')) : [];
   const deals = canMoney() ? await q(sb.from('deals').select('*')) : await q(sb.rpc('deals_overview'));
   const stats = await q(sb.from('athlete_stats').select('*').order('season', { ascending: false }));
   const shots = await q(sb.from('athlete_photos').select('*').order('season', { ascending: false })).catch(() => []);
@@ -104,6 +106,7 @@ async function load() {
   WAITING = await q(sb.from('team_waiting').select('*').is('claimed_by', null).order('created_at')).catch(() => []);
   BMEM = await q(sb.from('book_members').select('*')).catch(() => []);
   SHARES = await q(sb.from('athlete_shares').select('*')).catch(() => []);
+  ABM = await q(sb.from('athlete_book_memberships').select('*')).catch(() => []);
   try { const td = iso(today()); DISMISS = (await q(sb.from('move_dismissals').select('athlete_id,move_key,kind,hide_until'))).filter(x => x.hide_until >= td); } catch (e) { DISMISS = []; console.warn('move_dismissals', e); }
   const contracts = canMoney() ? await q(sb.from('contracts').select('*').order('created_at', { ascending: false })) : [];
   if (canMoney()) {
@@ -115,7 +118,6 @@ async function load() {
         q(sb.from('contract_questions').select('*').eq('is_test', false).order('created_at', { ascending: false }).limit(500))]);
     } catch (e) { console.warn('athlete page', e); PCON = []; PINV = []; PLOG = []; PQS = []; }
   } else { PCON = []; PINV = []; PLOG = []; PQS = []; }
-  QA = isAdmin() ? await q(sb.from('contract_qa').select('*').order('sort')).catch(() => []) : [];
   const dobs = canPrivate() ? await q(sb.from('athlete_private').select('athlete_id,date_of_birth')) : [];
   PEOPLE = {};
   profiles.filter(p => p.role !== 'athlete').forEach(p => {
@@ -123,7 +125,7 @@ async function load() {
     const parts = (p.full_name || '').split(/\s+/).filter(Boolean);
     PEOPLE[p.id] = { ...p, name: first, ini: (parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : first.slice(0, 2)).toUpperCase() };
   });
-  SCHOOLS = schools;
+  SCHOOLS = schools; PORTAL_OFFERS = (portalOffers || []).map(o => ({ ...o, nil_value_cents: portalFinancials.find(f => f.offer_id === o.id)?.nil_value_cents ?? null }));
   const sName = id => schools.find(s => s.id === id)?.name || '';
   const now = Date.now();
   A = athletes.map(a => {
@@ -135,7 +137,7 @@ async function load() {
     });
     const dob = dobs.find(d => d.athlete_id === a.id)?.date_of_birth || null;
     return {
-      id: a.id, first: a.first_name, last: a.last_name, pos: a.position || '', raw: a, book: a.book_id || null, rstat: a.roster_status || null, prio: a.priority ?? null,
+      id: a.id, first: a.first_name, last: a.last_name, pos: a.position || '', raw: a, book: a.book_id || null, books: ABM.filter(m => m.athlete_id === a.id && !m.removed_at).map(m => m.book_id), rstat: a.roster_status || null, prio: a.priority ?? null,
       lvl: a.level === 'high_school' ? 'hs' : a.level, school: sName(a.current_school_id), schoolId: a.current_school_id, elig: a.eligibility_left, cls: a.grad_year,
       ht: ht(a.height_inches), wt: a.weight_lbs, num: a.jersey_number || '', home: a.hometown || '',
       contact: a.last_contacted_at ? -Math.floor((now - new Date(a.last_contacted_at)) / 864e5) : null, every: a.contact_every_days || 14,
@@ -337,14 +339,15 @@ const bookName = id => BOOKS.find(b => b.id === id)?.name || '';
 const defaultBook = () => { const mine = myBooks(); return (mine.find(b => b.created_by === me.id) || mine[0])?.id || ''; };
 function sharePanel(a) {
   const team = Object.values(PEOPLE).filter(p => ['admin', 'agent', 'intern'].includes(p.role));
-  const inList = p => BMEM.some(m => m.book_id === a.book && m.user_id === p.id);
+  const athleteBooks = (a.books || []).map(id => BOOKS.find(b => b.id === id)).filter(Boolean);
   const shared = SHARES.filter(x => x.athlete_id === a.id).map(x => PEOPLE[x.user_id]).filter(Boolean);
-  const can = team.filter(p => !inList(p) && !shared.includes(p));
-  const lst = bookName(a.book), members = team.filter(inList);
-  return panel('Who sees ' + esc(a.first), '', `<div class="kv"><span>List</span><span>${lst ? esc(lst) : '<span class="mono">none</span>'}</span></div>
-    <div class="kv"><span>On that list</span><span>${members.map(p => esc(p.full_name || p.name)).join(', ') || '<span class="mono">nobody you can see</span>'}</span></div>
+  const can = team.filter(p => !shared.includes(p) && !athleteBooks.some(b => BMEM.some(m => m.book_id === b.id && m.user_id === p.id)));
+  const availableBooks = (isAdmin() ? BOOKS : myBooks()).filter(b => !(a.books || []).includes(b.id));
+  const memberships = athleteBooks.map(b => `<span class="pchip">${esc(b.name)}${isAdmin() ? `<button type="button" data-athletebookdel="${b.id}" data-abid="${a.id}" aria-label="Remove ${esc(fullName(a))} from ${esc(b.name)}" title="Remove from this list">×</button>` : ''}</span>`).join('') || '<span class="mono">No client list memberships</span>';
+  return panel('Who sees ' + esc(a.first), '', `<div class="kv"><span>Client lists</span><span class="chipline">${memberships}</span></div>
+    ${isAdmin() && availableBooks.length ? `<div class="kv"><span>Add to another list</span><span><select data-athletebookadd="${a.id}" aria-label="Add ${esc(fullName(a))} to another list"><option value="">Choose a list</option>${availableBooks.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select></span></div>` : ''}
     <div class="kv"><span>Also shared with</span><span class="chipline">${shared.map(p => `<span class="pchip">${esc(p.full_name || p.name)}<button type="button" data-sharedel="${p.id}" data-said="${a.id}" aria-label="Stop sharing with ${esc(p.full_name)}">×</button></span>`).join('') || '<span class="mono">nobody</span>'}</span></div>
-    ${can.length ? `<div class="kv"><span>Share with</span><span><select data-shareadd="${a.id}" aria-label="Share ${esc(fullName(a))} with"><option value="">Pick a person</option>${can.map(p => `<option value="${p.id}">${esc(p.full_name)}</option>`).join('')}</select></span></div>` : ''}`, 's4');
+    ${can.length ? `<div class="kv"><span>Share with</span><span><select data-shareadd="${a.id}" aria-label="Share ${esc(fullName(a))} with"><option value="">Pick a person</option>${can.map(p => `<option value="${p.id}">${esc(p.full_name)}</option>`).join('')}</select></span></div>` : ''}<p class="hint">Removing an athlete from a list only removes that list membership. It does not delete the athlete or affect their other lists.</p>`, 's4');
 }
 function teamColorsRow(a) {
   const s = a.schoolId && SCHOOLS.find(x => x.id === a.schoolId); if (!s) return '';
@@ -538,7 +541,7 @@ function vPortal() {
         else if (visit) flag = `<span class="flag a">${esc(visit.n)} visit ${esc(rel(visit.d).toLowerCase())}</span>`;
         else if (p.entered != null) flag = `<span class="flag">${-p.entered} days in</span>`;
         const sub = s.k === 'committed' && p.committed ? a.school + ' → ' + p.committed : a.school;
-        return `<a class="card" href="#a-${a.id}" draggable="true" data-drag="${a.id}">
+        return `<a class="card" href="#a-${a.id}" draggable="true" data-drag="${a.id}" data-portal-athlete="${a.id}">
           <div class="who">${AV(a, 'sm')}<div class="nm">${esc(fullName(a))}</div></div>
           <div class="meta">${esc([a.pos.toLowerCase(), sub.toLowerCase(), a.elig != null ? yrs(a.elig) + ' left' : ''].filter(Boolean).join(' · '))}</div>
           ${a.schools.length && s.k !== 'committed' ? `<div class="schools">${a.schools.slice(0, 3).map(x => `<span class="tag${isVisit(x.s) ? ' amber' : ''}">${esc(x.n)}</span>`).join('')}</div>` : ''}
@@ -546,7 +549,7 @@ function vPortal() {
       }).join('') || '<div class="empty">Drop a player here</div>'}
     </section>`;
   }).join('');
-  const rows = college.map(a => { const m = matches(a)[0]; return { a, m, days: a.portal?.entered != null ? -a.portal.entered : null, visits: a.schools.filter(x => isVisit(x.s)).length, offers: a.schools.filter(x => x.s === 'offer').length }; });
+  const rows = college.map(a => { const m = matches(a)[0]; return { a, m, days: a.portal?.entered != null ? -a.portal.entered : null, visits: a.schools.filter(x => isVisit(x.s)).length, offers: PORTAL_OFFERS.filter(x => x.athlete_id === a.id).length }; });
   return `<div class="pagehead"><div><p class="kicker">transfer portal · ${college.length} college athletes</p><h1>Portal <em>board.</em></h1></div><div class="acts">${audBtn('portal', 'Ask about the portal')}<button class="btn" type="button" data-act="add-athlete">Add athlete</button></div></div>
   <div class="window">${block}</div>
   <div class="board">${cols4}</div>
@@ -567,15 +570,40 @@ function rstatCell(a) {
   return `<label class="rstat rowctl" style="--sc:${cur ? cur[2] : 'var(--dim)'}"><i></i><select data-rstat="${a.id}" aria-label="Status for ${esc(fullName(a))}">${cur ? '' : '<option value="" selected>Set status</option>'}${opts.map(([k, t]) => `<option value="${k}"${k === a.rstat ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
 }
 async function moveRoster(id, dir) {
-  const shown = A.filter(a => hlevel === 'all' || a.lvl === hlevel).sort(byPrio), i = shown.findIndex(a => a.id === id), j = i + dir;
-  if (i < 0 || j < 0 || j >= shown.length) return;
-  const all = [...A].sort(byPrio), ai = all.indexOf(shown[i]), aj = all.indexOf(shown[j]);
-  [all[ai], all[aj]] = [all[aj], all[ai]];
-  const changed = all.map((a, k) => ({ a, n: k + 1 })).filter(x => x.a.prio !== x.n);
+  // Reorder only the visible group, preserving positions occupied by filtered-out athletes.
+  if (rosterSaving || ![-1, 1].includes(dir)) return;
+  const visible = A.filter(a => hlevel === 'all' || a.lvl === hlevel).sort(byPrio);
+  const from = visible.findIndex(a => a.id === id), to = from + dir;
+  if (from < 0 || to < 0 || to >= visible.length) return;
+
+  const ordered = [...A].sort(byPrio);
+  const visibleIds = new Set(visible.map(a => a.id));
+  const slots = ordered.map((a, i) => visibleIds.has(a.id) ? i : -1).filter(i => i >= 0);
+  const reordered = [...visible];
+  [reordered[from], reordered[to]] = [reordered[to], reordered[from]];
+  slots.forEach((slot, i) => { ordered[slot] = reordered[i]; });
+
+  const changed = ordered.map((a, i) => ({ a, n: i + 1 })).filter(x => x.a.prio !== x.n);
+  if (!changed.length) return;
+  const previous = changed.map(x => ({ a: x.a, prio: x.a.prio }));
+  rosterSaving = true;
   changed.forEach(x => { x.a.prio = x.n; });
-  rosterSort = 'priority'; render();
-  const rs = await Promise.all(changed.map(x => sb.from('athletes').update({ priority: x.n }).eq('id', x.a.id)));
-  const bad = rs.find(r => r.error); if (bad) { fail(bad.error); refresh(); }
+  rosterSort = 'priority';
+  render();
+  try {
+    const results = await Promise.all(changed.map(x =>
+      sb.from('athletes').update({ priority: x.n }).eq('id', x.a.id).select('id')
+    ));
+    const failed = results.find(r => r.error || !r.data?.length);
+    if (failed) throw failed.error || new Error('A roster priority update was blocked by database permissions.');
+  } catch (e) {
+    previous.forEach(x => { x.a.prio = x.prio; });
+    fail(e, 'Could not save roster order');
+    await refresh();
+  } finally {
+    rosterSaving = false;
+    render();
+  }
 }
 function vAthletes() {
   const list = A.filter(a => hlevel === 'all' || a.lvl === hlevel);
@@ -599,7 +627,7 @@ function vAthletes() {
       <td>${a.lvl === 'hs' ? 'HS' + (a.cls ? ' · ' + a.cls : '') : a.lvl === 'pro' ? 'Pro' : 'College' + (a.elig != null ? ' · ' + yrs(a.elig) : '')}</td><td>${esc(a.school)}</td><td>${status}</td>
       <td>${a.score ? `<span class="score">${a.score.score}</span> <span class="mono">${kfmt(a.score.followers)}</span>` : '<span class="mono">–</span>'}</td>
       <td style="color:${quiet(a) ? 'var(--red)' : 'inherit'}">${contactTxt(a)}</td><td class="mono">${TASKS.filter(t => !t.done && t.a === a.id).length}</td>
-      <td class="prio"><div class="rowctl arrows"><span class="mono">${rosterSort === 'priority' ? idx + 1 : ''}</span><button type="button" class="arw" data-rmove="${a.id}" data-dir="-1" aria-label="Move ${esc(fullName(a))} up"${up || rosterSort !== 'priority' ? '' : ' disabled'}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="arw" data-rmove="${a.id}" data-dir="1" aria-label="Move ${esc(fullName(a))} down"${down || rosterSort !== 'priority' ? '' : ' disabled'}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></td></tr>`;
+      <td class="prio"><div class="rowctl arrows"><span class="mono">${rosterSort === 'priority' ? idx + 1 : ''}</span><button type="button" class="arw" data-rmove="${a.id}" data-dir="-1" aria-label="Move ${esc(fullName(a))} up"${rosterSaving || up || rosterSort !== 'priority' ? ' disabled' : ''}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="arw" data-rmove="${a.id}" data-dir="1" aria-label="Move ${esc(fullName(a))} down"${rosterSaving || down || rosterSort !== 'priority' ? ' disabled' : ''}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></td></tr>`;
   }).join('')}</tbody></table></div></div>` : empty('No athletes yet. Add your first one.')}</div>`;
 }
 
@@ -752,14 +780,14 @@ function vTasks() {
   <div class="dash">${groups.map(([g, l]) => panel(g === 'Overdue' ? '<span style="color:var(--red)">Overdue</span>' : g, `<span class="mono">${l.length}</span>`, l.sort((a, b) => (a.due ?? 999) - (b.due ?? 999)).map(t => taskRow(t)).join(''), 's12')).join('') || empty('No tasks here.')}</div>`;
 }
 
-const KLABEL = { task: 'my tasks', portal: 'portal window', visit: 'college visit', game: 'game', deal: 'deal ends', birthday: 'birthday', meeting: 'meeting', prospect: 'prospect follow-up', other: 'other' };
+const KLABEL = { task: 'team tasks', portal: 'portal window', visit: 'college visit', game: 'game', deal: 'deal ends', birthday: 'birthday', meeting: 'meeting', prospect: 'prospect follow-up', other: 'other' };
 function vCalendar() {
   const types = Object.keys(KLABEL);
   if (!calTypes) calTypes = new Set(types);
   const base = today(); base.setDate(1); base.setMonth(base.getMonth() + calMonth);
   const y = base.getFullYear(), m = base.getMonth(), first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate();
   if (!calSeenTask) { calTypes.add('task'); calSeenTask = true; }
-  const mine = TASKS.filter(t => !t.done && t.whoAll.includes(me.id) && t.due != null).map(t => ({ t: t.t, k: 'task', kind: 'task', d: t.due, a: t.a, task: t.id }));
+  const mine = TASKS.filter(t => !t.done && t.due != null).map(t => ({ t: t.t, k: 'task', kind: 'task', d: t.due, a: t.a, task: t.id }));
   const ev = [...KEYDATES, ...mine].filter(k => k.d != null && calTypes.has(k.k));
   const cells = [];
   for (let i = 0; i < first; i++) cells.push('<div class="cd off"></div>');
@@ -769,7 +797,7 @@ function vCalendar() {
     cells.push(`<div class="cd${off === 0 ? ' now' : ''}${off < 0 ? ' past' : ''}"><span class="cn">${dd}</span>${list.slice(0, 3).map(k => `<a class="ce" ${k.task ? `href="javascript:void 0" data-etask="${k.task}"` : k.a ? `href="#a-${k.a}"` : ''} style="--c:${KCOL[k.k] || 'var(--grey)'}" title="${esc(k.t)}">${esc(k.t)}</a>`).join('')}${list.length > 3 ? `<span class="mono">+${list.length - 3} more</span>` : ''}</div>`);
   }
   const up = ev.filter(k => k.d >= 0).sort((a, b) => a.d - b.d).slice(0, 14);
-  return `<div class="pagehead"><div><p class="kicker">your tasks, games, visits, portal windows, birthdays, deals and follow-ups</p><h1>The <em>calendar.</em></h1></div><div class="acts">${audBtn('What\'s this week?', 'What\'s this week?')}<button class="btn go" type="button" data-act="add-date">Add event</button></div></div>
+  return `<div class="pagehead"><div><p class="kicker">team tasks, games, visits, portal windows, birthdays, deals and follow-ups</p><h1>The <em>calendar.</em></h1></div><div class="acts">${audBtn('What\'s this week?', 'What\'s this week?')}<button class="btn go" type="button" data-act="add-date">Add event</button></div></div>
   <div class="chips">${types.map(t => `<button class="chip${calTypes.has(t) ? ' on' : ''}" data-ctype="${t}" type="button"><span class="dot" style="background:${KCOL[t]};margin-right:6px"></span>${KLABEL[t]}</button>`).join('')}</div>
   <div class="dash">
     ${panel(`${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][m]} <em>${y}</em>`, '<button class="btn sm" type="button" data-cal="-1">←</button><button class="btn sm" type="button" data-cal="0">Today</button><button class="btn sm" type="button" data-cal="1">→</button>', `<div class="cal"><div class="cw">${WK.map(w => `<span>${w.toLowerCase()}</span>`).join('')}</div><div class="cg">${cells.join('')}</div></div>`, 's8')}
@@ -794,7 +822,7 @@ function vTeam() {
     <td>${p.role === 'partner' ? `${PARTNERS.filter(x => x.profile_id === p.id).map(x => esc(byId(x.athlete_id) ? fullName(byId(x.athlete_id)) : '')).join(', ') || '<span class="mono">none</span>'}${ad ? ` <button class="btn sm" type="button" data-assign="${p.id}">Assign</button>` : ''}` : '<span class="mono">–</span>'}</td>${ad ? `<td>${p.id !== me.id ? `<button class="btn sm del" type="button" data-rmuser="${p.id}" aria-label="Remove ${esc(p.full_name)}">Remove</button>` : ''}</td>` : ''}</tr>`).join('')}
   </tbody></table></div>`)}
   ${crs.length && ad ? panel('Cutroom sign-ups', '', `<p class="mono">${pl(crs.length, 'person', 'people')} signed up for Cutroom, not Legacy ARM. Approve them in Cutroom. They stay out of the team list so nobody joins Legacy by mistake.</p>${crs.map(p => `<div class="kv"><span><b>${esc(p.full_name)}</b> <span class="mono">${esc(p.email)}</span></span><span>${SHOWCR.has(p.id) ? '<span class="mono">shown in the team list</span>' : `<button class="btn sm" type="button" data-showcr="${p.id}">They work with us</button>`}</span></div>`).join('')}`, 'mt') : ''}
-  ${panel('Client lists', ad ? '<button class="btn sm" type="button" data-act="new-list">New list</button>' : '', (BOOKS.length ? BOOKS.map(b => { const mem = BMEM.filter(m => m.book_id === b.id).map(m => PEOPLE[m.user_id]).filter(Boolean), out = Object.values(PEOPLE).filter(p => ['admin', 'agent', 'intern'].includes(p.role) && !mem.includes(p)); return `<div class="kv blist"><span><b>${esc(b.name)}</b> <span class="mono">${pl(A.filter(x => x.book === b.id).length, 'athlete')} you can see</span></span><span class="chipline">${mem.map(p => `<span class="pchip">${esc(p.full_name || p.name)}${ad ? `<button type="button" data-bmdel="${p.id}" data-bid="${b.id}" aria-label="Take ${esc(p.full_name)} off ${esc(b.name)}">×</button>` : ''}</span>`).join('')}${ad && out.length ? `<select data-bmadd="${b.id}" aria-label="Add someone to ${esc(b.name)}"><option value="">Add person</option>${out.map(p => `<option value="${p.id}">${esc(p.full_name)}</option>`).join('')}</select>` : ''}</span></div>`; }).join('') : empty('No lists yet.')) + '<p class="lede" style="margin:12px 0 0">Everyone sees the athletes on the lists they\'re on, plus athletes shared with them one by one. Tasks marked for everyone show to the whole team.</p>', 'mt')}
+  ${panel('Client lists', ad ? '<button class="btn sm" type="button" data-act="new-list">New list</button>' : '', (BOOKS.length ? BOOKS.map(b => { const mem = BMEM.filter(m => m.book_id === b.id).map(m => PEOPLE[m.user_id]).filter(Boolean), out = Object.values(PEOPLE).filter(p => ['admin', 'agent', 'intern'].includes(p.role) && !mem.includes(p)); return `<div class="kv blist"><span><b>${esc(b.name)}</b> <span class="mono">${pl(A.filter(x => (x.books || []).includes(b.id)).length, 'athlete')} you can see</span></span><span class="chipline">${mem.map(p => `<span class="pchip">${esc(p.full_name || p.name)}${ad ? `<button type="button" data-bmdel="${p.id}" data-bid="${b.id}" aria-label="Take ${esc(p.full_name)} off ${esc(b.name)}">×</button>` : ''}</span>`).join('')}${ad && out.length ? `<select data-bmadd="${b.id}" aria-label="Add someone to ${esc(b.name)}"><option value="">Add person</option>${out.map(p => `<option value="${p.id}">${esc(p.full_name)}</option>`).join('')}</select>` : ''}</span></div>`; }).join('') : empty('No lists yet.')) + '<p class="lede" style="margin:12px 0 0">Everyone sees the athletes on the lists they\'re on, plus athletes shared with them one by one. Tasks marked for everyone show to the whole team.</p>', 'mt')}
   ${panel('Assistants and integrations', '', `<div class="kv"><span>Audible (in-app assistant)</span><span>on · AI answers from your Legacy ARM data (free Gemini)</span></div><div class="kv"><span>Sprout Social (social stats and posting)</span><span>needs your Sprout account</span></div><div class="kv"><span>DocuSign (e-signatures)</span><span>needs your DocuSign account</span></div><div class="kv"><span>Mr. Malloy's assistant and Claude</span><span>add updates and tasks with add_update and add_task</span></div>`, 'mt')}`;
 }
 
@@ -862,8 +890,55 @@ function contactHistory(a) {
   ${panel('By method', '', hbars(meth.map(mm => ({ label: cap(METH[mm] || mm), value: list.filter(u => (u.method || 'other') === mm).length, color: 'var(--blue)' }))), 's4')}</div>`;
 }
 
+function portalOfferTable(a, offers) {
+ if (!offers.length) return empty('No offers tracked yet. Add the first school offer to build this athlete\'s transfer comparison.');
+ const sorted = [...offers].sort((x, y) => (y.nil_value_cents || 0) - (x.nil_value_cents || 0));
+ const hats = sorted.map(o => {
+   const school = SCHOOLS.find(x => x.id === o.school_id);
+   const name = school?.name || 'Unknown school';
+   const initials = name.split(/\\s+/).filter(Boolean).slice(0, 3).map(x => x[0]).join('').toUpperCase();
+   const primary = isHex(school?.color_primary) ? school.color_primary : '#243b67';
+   const secondary = isHex(school?.color_secondary) ? school.color_secondary : '#ffffff';
+   return `<button type="button" class="offer-hat${selectedPortalOffer === o.id ? ' selected' : ''}" data-offer-hat="${o.id}" aria-pressed="${selectedPortalOffer === o.id}" aria-label="View ${esc(name)} offer details">
+     <span class="hat-art" style="--hat-color:${primary};--hat-trim:${secondary}"><span class="hat-crown"></span><span class="hat-mark">${esc(initials)}</span><span class="hat-brim"></span></span>
+     <span class="hat-school">${esc(name)}</span>
+   </button>`;
+ }).join('');
+ const selected = sorted.find(o => o.id === selectedPortalOffer);
+ const school = selected && SCHOOLS.find(x => x.id === selected.school_id);
+ const detail = selected ? `<div class="offer-hat-detail">
+   <div><span class="mono">Competition level</span><b>${esc(selected.competition_level || '–')}</b></div>
+   <div><span class="mono">NIL value</span><b>${!canMoney() ? 'Restricted' : selected.nil_value_cents != null ? money(selected.nil_value_cents / 100) : 'Not disclosed'}</b></div>
+   <div><span class="mono">Scholarship</span><b>${esc(selected.scholarship_status || 'Unknown')}</b></div>
+   <div><span class="mono">Expected role</span><b>${esc(selected.expected_role || 'Undetermined')}</b></div>
+   <div><span class="mono">Offer status</span><b>${esc(selected.offer_status || 'Active')}</b></div>
+   <div><span class="mono">Offer date</span><b>${selected.offer_date ? new Date(selected.offer_date + 'T00:00:00').toLocaleDateString() : 'Not recorded'}</b></div>
+   ${selected.coach_name ? `<div><span class="mono">Coach</span><b>${esc(selected.coach_name)}</b></div>` : ''}
+   ${selected.notes ? `<p>${esc(selected.notes)}</p>` : ''}
+   <div class="offer-hat-actions">${edBtn('data-eoffer', selected.id, 'Edit offer')} <button class="link" type="button" data-offer-follow="${selected.id}">Create follow-up task</button></div>
+ </div>` : '<p class="hint">Select a school hat to view its offer details.</p>';
+ return `<div class="offer-hats">${hats}</div>${detail}`;
+}
+function portalOfferForm(a, offer) {
+ const r=offer||{};
+ openForm((offer?'Edit offer · ':'Add offer · ')+fullName(a),[
+ {id:'school',label:'School',req:true,value:SCHOOLS.find(s=>s.id===r.school_id)?.name||'',list:SCHOOLS.filter(s=>s.kind==='college').map(s=>s.name)},
+ {id:'level',label:'Competition level',type:'select',value:r.competition_level||'FBS',options:['Power Four','Group of Six','FBS','FCS','Division II','Division III','NAIA','JUCO','Other'].map(x=>[x,x])},
+ ...(canMoney()?[{id:'nil',label:'NIL offer value ($)',type:'number',value:r.nil_value_cents!=null?r.nil_value_cents/100:''}]:[]),
+ {id:'role',label:'Expected playing role',type:'select',value:r.expected_role||'Undetermined',options:['Starter','Immediate rotation','Rotation','Backup','Developmental','Redshirt','Undetermined'].map(x=>[x,x])},
+ {id:'scholarship',label:'Scholarship',type:'select',value:r.scholarship_status||'Unknown',options:['Full scholarship','Partial scholarship','Walk-on','Preferred walk-on','Unknown'].map(x=>[x,x])},
+ {id:'status',label:'Offer status',type:'select',value:r.offer_status||'Active',options:['Active','Verbal','Visit scheduled','Negotiating','Accepted','Declined','Withdrawn'].map(x=>[x,x])},
+ {id:'date',label:'Offer date',type:'date',value:r.offer_date||''},{id:'coach',label:'Coach / recruiting contact',value:r.coach_name||''},{id:'contact',label:'Coach contact details',value:r.coach_contact||''},{id:'notes',label:'Notes',type:'textarea',value:r.notes||''}
+ ],async v=>{const sid=await schoolId(v.school,'college');const row={athlete_id:a.id,school_id:sid,competition_level:v.level,expected_role:v.role,scholarship_status:v.scholarship,offer_status:v.status,offer_date:v.date||null,coach_name:v.coach||null,coach_contact:v.contact||null,notes:v.notes||null,created_by:me.id};
+ const saved=throwIf(offer?await sb.from('portal_offers').update(row).eq('id',offer.id).select('id').single():await sb.from('portal_offers').upsert(row,{onConflict:'athlete_id,school_id'}).select('id').single());
+ if(canMoney() && v.nil!=='') throwIf(await sb.from('portal_offer_financials').upsert({offer_id:saved.id,nil_value_cents:Math.round(Number(v.nil)*100),updated_at:new Date().toISOString()},{onConflict:'offer_id'}));
+ else if(canMoney()) throwIf(await sb.from('portal_offer_financials').upsert({offer_id:saved.id,nil_value_cents:null,updated_at:new Date().toISOString()},{onConflict:'offer_id'}));
+ throwIf(await sb.from('updates').insert({athlete_id:a.id,author_id:me.id,source:'manual',category:'recruiting',body:(offer?'Updated':'Added')+' transfer offer: '+v.school+' · '+v.status+'.'}));
+ await refresh(offer?'Offer updated':'Offer saved');},'Save',offer&&isAdmin()?delBtn('Delete offer','Delete this offer?','This school offer will be removed from the athlete\'s transfer comparison.','Yes, delete offer',async()=>{throwIf(await sb.from('portal_offers').delete().eq('id',offer.id));await refresh('Offer deleted');}):null);
+}
+
 async function vAthlete(a) {
-  const m = canMoney(), tasks = TASKS.filter(t => t.a === a.id && !t.done), ups = UPDATES.filter(u => u.a === a.id);
+  const m = canMoney(), tasks = TASKS.filter(t => t.a === a.id && !t.done), ups = UPDATES.filter(u => u.a === a.id), offers = PORTAL_OFFERS.filter(o => o.athlete_id === a.id);
   let priv = null;
   if (canPrivate() && ptab === 'overview') { const r = await sb.from('athlete_private').select('*').eq('athlete_id', a.id).maybeSingle(); priv = r.data || {}; }
   const pv = priv ? [['Date of birth', priv.date_of_birth], ['Phone', priv.phone], ['Email', priv.email], ['Address', priv.home_address], ['Guardian', priv.guardian_name], ['Guardian phone', priv.guardian_phone], ['Guardian email', priv.guardian_email], ['GPA', priv.gpa]].filter(x => x[1]) : [];
@@ -874,6 +949,7 @@ async function vAthlete(a) {
   const tabs = [['overview', 'Overview'], ['stats', 'Stats & grades'], ['fit', 'Recruiting & fit'], ['social', 'Social & content'], ['contracts', 'Contract vault'], ['contact', 'Contact history']];
   let body = '';
   if (ptab === 'fit') body = `<div class="dash">
+      ${a.lvl === 'college' ? panel('Transfer portal offers', `<button class="btn sm go" type="button" data-act="add-portal-offer">Add offer</button>`, portalOfferTable(a, offers), 's12') : ''}
       ${panel('Recommended schools', '<span class="mono">staff intel + schools in play</span>', matchList(a), 's7')}
       ${panel(a.lvl === 'hs' ? 'Offers & visits' : 'Schools in play', '<button class="btn sm" type="button" data-act="add-school">Add school</button>', schoolTable(a), 's5')}
       ${pfPanel(a)}</div>`;
@@ -1009,8 +1085,8 @@ function closeAudible() { $('audible').classList.remove('open'); document.body.c
 function openAudible(prefill) { $('audible').classList.add('open'); document.body.classList.add('audopen'); drawChat(); const i = $('chatin'); i.value = prefill || ''; i.focus(); }
 
 /* ---------------- shell + router ---------------- */
-const NAV = [['Overview', [['desk', 'Desk'], ['calendar', 'Calendar'], ['tasks', 'Tasks']]], ['Athletes', [['portal', 'Transfer portal'], ['athletes', 'Roster'], ['recruiting', 'Recruiting'], ['prospects', 'Prospects']]], ['Business', [['deals', 'Deals'], ['contracts', 'Contract vault'], ['answers', 'Contract answers'], ['content', 'Content']]], ['Admin', [['team', 'Team']]]];
-const navOk = k => (k !== 'contracts' || canMoney()) && (k !== 'answers' || isAdmin());
+const NAV = [['Overview', [['desk', 'Desk'], ['calendar', 'Calendar'], ['tasks', 'Tasks']]], ['Athletes', [['portal', 'Transfer portal'], ['athletes', 'Roster'], ['recruiting', 'Recruiting'], ['prospects', 'Prospects']]], ['Business', [['deals', 'Deals'], ['contracts', 'Contract vault'], ['content', 'Content']]], ['Admin', [['team', 'Team']]]];
+const navOk = k => k !== 'contracts' || canMoney();
 const ROUTES = NAV.flatMap(g => g[1].map(x => x[0]));
 const BOT = (sz = 24, cls = '') => `<svg class="bot ${cls}" width="${sz}" height="${sz}" viewBox="0 0 48 48" aria-hidden="true"><line x1="24" y1="5" x2="24" y2="12" stroke="#c8ff3d" stroke-width="2.4" stroke-linecap="round"/><circle cx="24" cy="4.5" r="3" fill="#c8ff3d"/><path d="M4 27C8 13.5 40 13.5 44 27C40 40.5 8 40.5 4 27Z" fill="#c8ff3d"/><path d="M17.5 18.6H30.5M20 16.8V20.4M23 16.6V20.6M26 16.6V20.6M29 16.8V20.4" stroke="#0b0b0c" stroke-width="1.8" stroke-linecap="round"/><rect x="12" y="23" width="24" height="9" rx="4.5" fill="#0b0b0c"/><circle class="eye" cx="18.5" cy="27.5" r="2.3" fill="#c8ff3d"/><circle class="eye" cx="29.5" cy="27.5" r="2.3" fill="#c8ff3d"/><path d="M21 35.2H27" stroke="#0b0b0c" stroke-width="1.8" stroke-linecap="round"/></svg>`;
 const audBtn = (q, label = 'Ask Audible') => `<button class="btn audbtn" type="button" data-askd="${esc(q)}">${BOT(18)}${esc(label)}</button>`;
@@ -1102,7 +1178,7 @@ async function render() {
   $('nav').innerHTML = NAV.map(([g, items]) => `<div class="ng"><span class="mono">${g.toLowerCase()}</span>${items.filter(([k]) => navOk(k)).map(([k, t]) => `<a href="#${k}" class="${k === route ? 'on' : ''}">${t}${badge[k] ? `<i>${badge[k]}</i>` : ''}</a>`).join('')}${g === 'Athletes' ? `<a href="${PF_URL}" class="ext">ProgramFit<i>↗</i></a>` : ''}${g === 'Business' ? `<a href="${STUDIO_URL}" class="ext">Legacy Studio<i>↗</i></a>` : ''}</div>`).join('');
   renderTabs(route, badge);
   const seq = ++renderSeq;
-  const html = a ? await vAthlete(a) : h === 'headshots' ? vHeadshots() : ({ desk: vDesk, portal: vPortal, athletes: vAthletes, recruiting: vRecruiting, prospects: vProspects, deals: vDeals, contracts: vContracts, answers: vAnswers, content: vContent, tasks: vTasks, calendar: vCalendar, team: vTeam })[route]();
+  const html = a ? await vAthlete(a) : h === 'headshots' ? vHeadshots() : ({ desk: vDesk, portal: vPortal, athletes: vAthletes, recruiting: vRecruiting, prospects: vProspects, deals: vDeals, contracts: vContracts, content: vContent, tasks: vTasks, calendar: vCalendar, team: vTeam })[route]();
   if (seq === renderSeq) { $('view').innerHTML = html; loadThumbs(); loadAvatars(); if (h === 'headshots' && HSGO) { const g = byId(HSGO); HSGO = null; if (g) findHeadshot(g).then(() => paintHS(g)); } }
 }
 const current = () => { const h = location.hash.slice(1); return h.startsWith('a-') ? byId(h.slice(2)) : null; };
@@ -1214,6 +1290,31 @@ function inviteForm(a) {
     await refresh('Access removed');
   }) : null);
 }
+async function sendContractToPortal(id) {
+  const k = CONTRACTS.find(x => x.id === id); if (!k) return;
+  if (!k.file_path) { toast('Upload the contract PDF to the vault before sending it for signature.'); return; }
+  if (k.status === 'signed' || k.esign_envelope_id) { toast('This contract already has a completed or active e-signature record.'); return; }
+  try {
+    let portalId = k.portal_contract_id || null;
+    if (portalId) {
+      throwIf(await sb.from('portal_contracts').update({ published: true }).eq('id', portalId));
+    } else {
+      const { data: file, error } = await sb.storage.from('athlete-files').download(k.file_path);
+      if (error || !file) throw error || new Error('Could not read the contract PDF.');
+      const path = 'portal/' + k.athlete_id + '/' + Date.now() + '-' + safeName(k.title + '.pdf');
+      throwIf(await sb.storage.from('athlete-files').upload(path, file, { contentType: 'application/pdf' }));
+      const made = throwIf(await sb.from('portal_contracts').insert({
+        athlete_id: k.athlete_id, title: k.title, file_path: path, published: true, created_by: me.id
+      }).select('id').single());
+      portalId = made.id;
+    }
+    throwIf(await sb.from('contracts').update({
+      portal_contract_id: portalId, status: 'sent', esign_provider: 'DocuSeal'
+    }).eq('id', k.id));
+    await refresh('Published to the athlete portal. The athlete can sign there; guardian and Chris Rogers are invited in order.');
+  } catch (e) { fail(e, 'Could not publish this contract for signing'); }
+}
+
 async function portalUpload(a) {
   const file = await pickFile('.pdf,application/pdf'); if (!file) return;
   if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) { toast('Use a PDF.'); return; }
@@ -1222,62 +1323,46 @@ async function portalUpload(a) {
     { id: 'title', label: 'Title they see', value: 'NIL Management Agreement', req: true, wide: true },
     { id: 'show', label: 'Show it on ' + a.first + '\'s page now', type: 'checkbox', value: false }
   ], async v => {
-    const path = 'portal/' + a.id + '/' + Date.now() + '-' + safeName(file.name);
-    throwIf(await sb.storage.from('athlete-files').upload(path, file, { contentType: 'application/pdf' }));
-    throwIf(await sb.from('portal_contracts').insert({ athlete_id: a.id, title: v.title, file_path: path, published: !!v.show }));
-    await refresh(v.show ? 'Contract is on ' + a.first + '\'s page' : 'Uploaded and hidden. Choose Show it when it\'s ready.');
+    const stamp = Date.now(), fileName = safeName(file.name);
+    const vaultPath = 'contracts/' + a.id + '/' + stamp + '-' + fileName;
+    const portalPath = 'portal/' + a.id + '/' + stamp + '-' + fileName;
+    let portalId = null;
+    try {
+      throwIf(await sb.storage.from('athlete-files').upload(vaultPath, file, { contentType: 'application/pdf' }));
+      throwIf(await sb.storage.from('athlete-files').upload(portalPath, file, { contentType: 'application/pdf' }));
+      const portalRow = throwIf(await sb.from('portal_contracts').insert({
+        athlete_id: a.id, title: v.title, file_path: portalPath, published: !!v.show, created_by: me.id
+      }).select('id').single());
+      portalId = portalRow.id;
+      throwIf(await sb.from('contracts').insert({
+        athlete_id: a.id, portal_contract_id: portalId, title: v.title, kind: 'agency',
+        counterparty: 'Legacy Sports Advisors, LLC', status: v.show ? 'sent' : 'draft',
+        file_path: vaultPath, esign_provider: v.show ? 'DocuSeal' : null, created_by: me.id
+      }));
+    } catch (e) {
+      if (portalId) await sb.from('portal_contracts').delete().eq('id', portalId);
+      await sb.storage.from('athlete-files').remove([vaultPath, portalPath]);
+      throw e;
+    }
+    await refresh(v.show ? 'Contract is on ' + a.first + '\'s page and in the vault. They can sign from their athlete account.' : 'Contract is in the vault and hidden from the athlete until you publish it.');
   }, 'Upload');
 }
 function portalRemove(id) {
   const k = PCON.find(x => x.id === id); if (!k) return;
-  confirmDelete('Remove this contract from their page?', '"' + k.title + '" comes off the athlete\'s page and the file is deleted. The contract vault isn\'t touched.', 'Yes, remove it', async () => {
+  if (['pending', 'completed'].includes(k.signing_status)) { toast('This contract has an active or completed signing record. It cannot be removed from the portal.'); return; }
+  confirmDelete('Remove this contract from their page?', '"' + k.title + '" comes off the athlete\'s page. The original vault copy stays in the Contract Vault.', 'Yes, remove it', async () => {
+    throwIf(await sb.from('contracts').update({ portal_contract_id: null, status: 'draft', esign_provider: null }).eq('portal_contract_id', id));
     await sb.storage.from('athlete-files').remove([k.file_path]);
     throwIf(await sb.from('portal_contracts').delete().eq('id', id));
-    await refresh('Removed');
+    await refresh('Removed from athlete page. The vault copy is unchanged.');
   });
 }
-
-/* Contract answers: the only things Audible may say on athletes' contract pages */
-function vAnswers() {
-  if (!isAdmin()) return `<div class="lock">${lockIcon()}Only an admin can see contract answers.</div>`;
-  const ap = QA.filter(x => x.approved), un = QA.filter(x => x.unsure && !x.approved), open = PQS.filter(x => x.status === 'open');
-  const F = [['review', 'To review'], ['unsure', 'Marked for a closer look'], ['approved', 'Approved'], ['all', 'All']];
-  const list = QA.filter(x => qaF === 'all' || (qaF === 'approved' ? x.approved : qaF === 'unsure' ? x.unsure && !x.approved : !x.approved));
-  const topics = [...new Set(list.map(x => x.topic || 'Other'))];
-  const card = x => `<article class="qa${x.approved ? ' ok' : ''}${x.unsure && !x.approved ? ' warn' : ''}">
-    <div class="qh"><b>${esc(x.question)}</b><span class="mono">${esc(x.section)}</span></div>
-    <p class="qans">${esc(x.answer)}</p>
-    ${x.aliases?.length ? `<p class="mono qal">also matches: ${x.aliases.map(esc).join(' · ')}</p>` : ''}
-    ${x.unsure && x.review_note ? `<p class="qwarn">${esc(x.review_note)}</p>` : ''}
-    <div class="qacts">${x.approved ? `${st('var(--neon)', 'Approved')} <button class="btn sm" type="button" data-qaun="${x.id}">Take back</button>` : `<button class="btn sm go" type="button" data-qaok="${x.id}">Approve</button>`}<button class="btn sm" type="button" data-qaed="${x.id}">Edit</button></div></article>`;
-  return `<div class="pagehead"><div><p class="kicker">what audible may say on an athlete's contract page</p><h1>Contract <em>answers.</em></h1><p class="sub">Audible answers an athlete only with an approved answer below, word for word. Every other question goes to an agent as a task. Nothing here is live until you approve it.</p></div><div class="acts"><button class="btn" type="button" data-act="qa-add">Add a question</button></div></div>
-  <div class="kpis k4">${kpi('drafted', QA.length, 'from the LSA NIL agreement')}${kpi('approved', ap.length, ap.length ? 'Audible can use these' : 'none live yet', ap.length ? 'hot' : '')}${kpi('closer look', un.length, 'wording to check first', un.length ? 'bad' : '')}${kpi('sent to agents', open.length, 'athlete questions open', open.length ? 'bad' : '')}</div>
-  <p class="sub" style="margin:0 0 14px">To try questions the way an athlete would, open an athlete's Contract vault tab and choose Preview. Tests there can use drafts and make no tasks.</p>
-  <div class="chips">${F.map(([k, t]) => `<button class="chip${qaF === k ? ' on' : ''}" data-qaf="${k}" type="button">${t}</button>`).join('')}</div>
-  ${list.length ? topics.map(tp => `<h3 class="aph">${esc(tp)}</h3><div class="qagrid">${list.filter(x => (x.topic || 'Other') === tp).map(card).join('')}</div>`).join('') : empty(qaF === 'review' ? 'Nothing left to review.' : 'Nothing here.')}`;
-}
-function qaForm(x) {
-  openForm(x ? 'Edit answer' : 'Add a question', [
-    { id: 'info', type: 'note', wide: true, value: 'Keep the answer to the contract\'s own words and name the section. Audible shows it exactly as written.' },
-    { id: 'topic', label: 'Topic', value: x?.topic || '', list: [...new Set(QA.map(y => y.topic).filter(Boolean))] },
-    { id: 'section', label: 'Section', value: x?.section || '', req: true },
-    { id: 'question', label: 'Question', value: x?.question || '', req: true, wide: true },
-    { id: 'aliases', label: 'Other ways athletes might ask it (one per line)', type: 'textarea', value: (x?.aliases || []).join('\n') },
-    { id: 'answer', label: 'Answer', type: 'textarea', value: x?.answer || '', req: true },
-    { id: 'approved', label: 'Approved for athletes', type: 'checkbox', value: !!x?.approved }
-  ], async v => {
-    const row = { topic: v.topic || null, section: v.section, question: v.question, answer: v.answer, aliases: v.aliases.split('\n').map(t => t.trim()).filter(Boolean), approved: v.approved, ...(v.approved ? { unsure: false } : {}) };
-    throwIf(x ? await sb.from('contract_qa').update(row).eq('id', x.id) : await sb.from('contract_qa').insert({ ...row, qa_set: 'lsa_nil_v1', sort: (QA.reduce((n, y) => Math.max(n, y.sort || 0), 0) + 10) }));
-    await refresh(v.approved ? 'Saved and approved' : 'Saved as a draft');
-  }, 'Save', x ? delBtn('Delete', 'Delete this question?', 'Audible will stop using it.', 'Yes, delete it', async () => { throwIf(await sb.from('contract_qa').delete().eq('id', x.id)); await refresh('Deleted'); }) : null);
-}
-
 /* ---------------- actions ---------------- */
 const ACTIONS = {
+  'add-portal-offer': () => { const a = current(); if (a) portalOfferForm(a); },
   'ap-invite': () => { const a = current(); if (a) inviteForm(a); },
   'ap-upload': () => { const a = current(); if (a) portalUpload(a); },
   'ap-preview': () => { const a = current(); if (a) window.open('athlete/?preview=' + a.id, '_blank', 'noopener'); },
-  'qa-add': () => qaForm(null),
   'quick': () => openLog(''),
   'add-athlete': () => athleteForm(null),
   'edit-athlete': () => athleteForm(current()),
@@ -1301,8 +1386,9 @@ const ACTIONS = {
       { id: 'fit', label: 'ProgramFit score (0 to 100)', type: 'number' }
     ], async v => {
       const sid = await schoolId(v.school, 'college');
-      throwIf(await sb.from('recruiting').upsert({ athlete_id: a.id, school_id: sid, stage: v.stage, visit_date: v.date || null, coach_name: v.coach || null, fit_score: intOrNull(v.fit) }, { onConflict: 'athlete_id,school_id' }));
-      if (v.date && isVisit(v.stage)) throwIf(await sb.from('key_dates').insert({ title: fullName(a) + ' visit · ' + v.school, kind: 'visit', starts_on: v.date, athlete_id: a.id }));
+      const recruiting = throwIf(await sb.from('recruiting').upsert({ athlete_id: a.id, school_id: sid, stage: v.stage, visit_date: v.date || null, coach_name: v.coach || null, fit_score: intOrNull(v.fit) }, { onConflict: 'athlete_id,school_id' }).select('id').single());
+      if (v.date && isVisit(v.stage)) throwIf(await sb.from('key_dates').upsert({ recruiting_id: recruiting.id, title: fullName(a) + ' visit · ' + v.school, kind: 'visit', starts_on: v.date, athlete_id: a.id }, { onConflict: 'recruiting_id' }));
+      else throwIf(await sb.from('key_dates').delete().eq('recruiting_id', recruiting.id));
       await refresh('School saved');
     });
   },
@@ -1369,7 +1455,6 @@ function athleteForm(a) {
     { id: 'rstat', label: 'Status (same as on the roster)', type: 'select', value: r.roster_status || '', options: [['', 'Not set'], ...RSTAT.college.map(o => [o[0], o[1] + ' (college)']), ...RSTAT.hs.map(o => [o[0], o[1] + ' (high school)'])] },
     { id: 'every', label: 'Check in every (days)', type: 'number', value: r.contact_every_days ?? 14 },
     { id: 'minor', label: 'Under 18', type: 'checkbox', value: r.is_minor },
-    ...(myBooks().length > 1 ? [{ id: 'book', label: 'Client list', type: 'select', value: a ? a.book || '' : defaultBook(), options: myBooks().map(b => [b.id, b.name]) }] : [])
   ], async v => {
     const kind = v.level === 'high_school' ? 'high_school' : v.level === 'pro' ? 'pro' : 'college';
     const okStat = (RSTAT[v.level === 'high_school' ? 'hs' : v.level] || []).some(o => o[0] === v.rstat);
@@ -1377,9 +1462,10 @@ function athleteForm(a) {
     const row = { first_name: v.first, last_name: v.last, level: v.level, position: v.pos || null, current_school_id: await schoolId(v.school, kind),
       eligibility_left: intOrNull(v.elig), grad_year: intOrNull(v.grad), jersey_number: v.num || null, hometown: v.home || null,
       height_inches: intOrNull(v.height), weight_lbs: intOrNull(v.weight), contact_every_days: intOrNull(v.every) || 14, is_minor: v.minor, roster_status: v.rstat || null };
-    if (v.book) row.book_id = v.book;
     if (a) { throwIf(await sb.from('athletes').update(row).eq('id', a.id)); await refresh('Saved'); return; }
-    const made = throwIf(await sb.from('athletes').insert({ ...row, last_contacted_at: new Date().toISOString() }).select('id').single());
+    const initialBook = defaultBook() || null;
+    const made = throwIf(await sb.from('athletes').insert({ ...row, book_id: initialBook, last_contacted_at: new Date().toISOString() }).select('id').single());
+    if (initialBook) throwIf(await sb.from('athlete_book_memberships').insert({ athlete_id: made.id, book_id: initialBook }));
     if (v.level === 'college') throwIf(await sb.from('portal_entries').insert({ athlete_id: made.id, from_school_id: row.current_school_id, stage: 'considering' }));
     await refresh(v.first + ' added');
     location.hash = 'a-' + made.id;
@@ -1442,9 +1528,10 @@ function dateForm(k) {
     { id: 'start', label: 'Date (or start)', type: 'date', req: true, value: r.starts_on }, { id: 'end', label: 'End date (optional)', type: 'date', value: r.ends_on }
   ], async v => {
     throwIf(await sb.from('key_dates').update({ title: v.title, kind: v.kind, starts_on: v.start, ends_on: v.end || null, athlete_id: v.athlete || null, applies_to: v.kind === 'portal_window' ? 'college' : null }).eq('id', k.id));
+    if (r.recruiting_id) throwIf(await sb.from('recruiting').update({ visit_date: v.start }).eq('id', r.recruiting_id));
     await refresh('Date saved');
   }, 'Save', isAdmin() ? delBtn('Delete date', 'Delete this date?', '"' + r.title + '" comes off the calendar for good.', 'Yes, delete this date', async () => {
-    throwIf(await sb.from('key_dates').delete().eq('id', k.id)); await refresh('Date deleted');
+    if (r.recruiting_id) throwIf(await sb.from('recruiting').update({ visit_date: null }).eq('id', r.recruiting_id)); throwIf(await sb.from('key_dates').delete().eq('id', k.id)); await refresh('Date deleted');
   }) : null);
 }
 function dealForm(athleteId, d) {
@@ -1725,14 +1812,19 @@ function bindView(view) {
   view.addEventListener('click', async e => {
     const g = s => e.target.closest(s);
     let el;
+    if ((el = g('.board a[data-portal-athlete]'))) { ptab = 'fit'; return; }
     if ((el = g('[data-etask]'))) { const t = TASKS.find(x => x.id === el.dataset.etask); if (t) taskForm(t.a, t); return; }
     if ((el = g('[data-eupd]'))) { const u = UPDATES.find(x => x.id === el.dataset.eupd); if (u) updateForm(u); return; }
     if ((el = g('[data-edeal]'))) { const d = A.flatMap(a => a.deals).find(x => x.id === el.dataset.edeal); if (d) dealForm(d.raw.athlete_id, d); return; }
+    if ((el = g('[data-eoffer]'))) { const o = PORTAL_OFFERS.find(x => x.id === el.dataset.eoffer); const a = byId(o?.athlete_id); if (a && o) portalOfferForm(a, o); return; }
+    if ((el = g('[data-offer-follow]'))) { const o = PORTAL_OFFERS.find(x => x.id === el.dataset.offerFollow), a = byId(o?.athlete_id), school = SCHOOLS.find(s => s.id === o?.school_id); if (a && o) taskForm(a.id, null, { title: 'Follow up with ' + (school?.name || 'school') + ' about transfer offer', athlete: a.id, due: iso(D(3)) }); return; }
     if ((el = g('[data-ekd]'))) { const k = KEYDATES.find(x => x.id === el.dataset.ekd); if (k) dateForm(k); return; }
     if ((el = g('[data-lvl]'))) { hlevel = el.dataset.lvl; render(); return; }
     if ((el = g('[data-tf]'))) { tfilter = el.dataset.tf; render(); return; }
     if ((el = g('[data-tab]'))) { ptab = el.dataset.tab; render(); return; }
     if ((el = g('[data-bmdel]'))) { run(sb.from('book_members').delete().eq('book_id', el.dataset.bid).eq('user_id', el.dataset.bmdel), pname(el.dataset.bmdel) + ' taken off ' + bookName(el.dataset.bid)); return; }
+    if ((el = g('[data-athletebookdel]'))) { const bid = el.dataset.athletebookdel, aid = el.dataset.abid, listName = bookName(bid); if (!confirm('Remove ' + fullName(byId(aid)) + ' from ' + listName + '? This will not delete the athlete or remove them from any other list.')) return; run(sb.from('athlete_book_memberships').update({ removed_at: new Date().toISOString() }).eq('athlete_id', aid).eq('book_id', bid).is('removed_at', null), 'Removed from ' + listName); return; }
+    if ((el = g('[data-offer-hat]'))) { selectedPortalOffer = selectedPortalOffer === el.dataset.offerHat ? null : el.dataset.offerHat; render(); return; }
     if ((el = g('[data-sharedel]'))) { run(sb.from('athlete_shares').delete().eq('athlete_id', el.dataset.said).eq('user_id', el.dataset.sharedel), 'Stopped sharing with ' + pname(el.dataset.sharedel)); return; }
     if ((el = g('[data-rmove]'))) { moveRoster(el.dataset.rmove, +el.dataset.dir); return; }
     if (g('.rowctl')) return;
@@ -1744,17 +1836,13 @@ function bindView(view) {
     if ((el = g('[data-prospect]'))) { prospectForm(PROSPECTS.find(p => p.id === el.dataset.prospect)); return; }
     if ((el = g('[data-addschool]'))) { const a = current(); if (a) { el.disabled = true; run(sb.from('recruiting').upsert({ athlete_id: a.id, school_id: el.dataset.addschool, stage: 'interest' }, { onConflict: 'athlete_id,school_id' }), 'Added to ' + a.first + '\'s schools'); } return; }
     if ((el = g('[data-intel]'))) { intelForm(el.dataset.intel); return; }
-    if ((el = g('[data-esign]'))) { openForm('Send for e-signature', [{ id: 'info', label: 'E-signature needs a DocuSign (or Dropbox Sign) account connected to Legacy ARM. Until then, send the PDF from your email and mark it "Out for signature" here.', type: 'checkbox', wide: true }], async v => { if (v.info) throwIf(await sb.from('contracts').update({ status: 'sent' }).eq('id', el.dataset.esign)); await refresh(v.info ? 'Marked out for signature' : ''); }, 'Mark out for signature'); return; }
+    if ((el = g('[data-esign]'))) { sendContractToPortal(el.dataset.esign); return; }
     if ((el = g('[data-file]'))) { openFile(el.dataset.file); return; }
     if ((el = g('[data-kupload]'))) { uploadContract(el.dataset.kupload); return; }
     if ((el = g('[data-vf]'))) { vaultF = el.dataset.vf; render(); return; }
-    if ((el = g('[data-apshow]'))) { const k = PCON.find(x => x.id === el.dataset.apshow); if (k) { el.disabled = true; run(sb.from('portal_contracts').update({ published: !k.published }).eq('id', k.id), k.published ? 'Hidden from the athlete' : 'Showing on the athlete\'s page'); } return; }
+    if ((el = g('[data-apshow]'))) { const k = PCON.find(x => x.id === el.dataset.apshow); if (k) { const next = !k.published; if (!next && ['pending','completed'].includes(k.signing_status)) { toast('This contract cannot be hidden after signing has started.'); return; } el.disabled = true; (async () => { try { throwIf(await sb.from('portal_contracts').update({ published: next }).eq('id', k.id)); throwIf(await sb.from('contracts').update({ status: next ? 'sent' : 'draft', esign_provider: next ? 'DocuSeal' : null }).eq('portal_contract_id', k.id)); await refresh(next ? 'Published for athlete signing' : 'Hidden from the athlete'); } catch (e) { fail(e, 'Could not update athlete contract visibility'); } })(); } return; }
     if ((el = g('[data-aprm]'))) { portalRemove(el.dataset.aprm); return; }
     if ((el = g('[data-apq]'))) { const x = PQS.find(y => y.id === el.dataset.apq); if (x) { el.disabled = true; try { if (x.task_id) throwIf(await sb.from('tasks').update({ stage: 'done' }).eq('id', x.task_id)); await run(sb.from('contract_questions').update({ status: 'done', closed_at: new Date().toISOString(), closed_by: me.id }).eq('id', x.id), 'Marked answered'); } catch (er) { fail(er); } } return; }
-    if ((el = g('[data-qaf]'))) { qaF = el.dataset.qaf; render(); return; }
-    if ((el = g('[data-qaok]'))) { el.disabled = true; run(sb.from('contract_qa').update({ approved: true }).eq('id', el.dataset.qaok), 'Approved. Audible can use this answer now.'); return; }
-    if ((el = g('[data-qaun]'))) { el.disabled = true; run(sb.from('contract_qa').update({ approved: false }).eq('id', el.dataset.qaun), 'Taken back. Audible won\'t use it.'); return; }
-    if ((el = g('[data-qaed]'))) { qaForm(QA.find(x => x.id === el.dataset.qaed)); return; }
     if ((el = g('[data-dealk]'))) { const a = current(), d = a?.deals.find(x => x.id === el.dataset.dealk); if (a && d) contractForm(a.id, { title: d.b + ' NIL agreement', deal: d.id, party: d.b, kind: 'nil' }); return; }
     if ((el = g('[data-delstat]'))) { openForm('Delete this season?', [{ id: 'ok', label: 'Yes, delete these numbers', type: 'checkbox', wide: true }], async v => { if (!v.ok) throw new Error('Tick the box to confirm.'); throwIf(await sb.from('athlete_stats').delete().eq('id', el.dataset.delstat)); await refresh('Deleted'); }, 'Delete'); return; }
     if ((el = g('[data-mstat]'))) { run(sb.from('media').update({ status: el.dataset.mstat }).eq('id', el.dataset.mid), el.dataset.mstat === 'approved' ? 'Approved' : 'Rejected'); return; }
@@ -1813,12 +1901,13 @@ function bindView(view) {
     if ((el = g('[data-mdone]'))) { const m = MOVES[+el.dataset.mdone]; if (m) { el.disabled = true; moveDone(m); } return; }
     if ((el = g('[data-move]'))) { const m = MOVES[+el.dataset.move]; if (m) taskForm(m.a, null, { title: m.p, athlete: m.a, due: iso(D(m.due)), source: 'system' }); return; }
     if ((el = g('[data-dismiss]'))) { run(sb.from('alerts').update({ dismissed_at: new Date().toISOString() }).eq('id', el.dataset.dismiss), 'Dismissed'); return; }
-    if ((el = g('tr[data-go]'))) location.hash = el.dataset.go;
+    if ((el = g('tr[data-go]'))) { if (location.hash === '#portal') ptab = 'fit'; location.hash = el.dataset.go; }
   });
   view.addEventListener('submit', e => { if (e.target.id === 'audbar') { e.preventDefault(); const v = $('audq').value.trim(); openAudible(); if (v) ask(v); } });
   view.addEventListener('change', e => {
     const t = e.target;
     if (t.dataset.bmadd) { if (t.value) run(sb.from('book_members').insert({ book_id: t.dataset.bmadd, user_id: t.value }), pname(t.value) + ' added to ' + bookName(t.dataset.bmadd)); return; }
+    if (t.dataset.athletebookadd) { if (t.value) run(sb.from('athlete_book_memberships').upsert({ athlete_id: t.dataset.athletebookadd, book_id: t.value, removed_at: null }, { onConflict: 'athlete_id,book_id' }), fullName(byId(t.dataset.athletebookadd)) + ' added to ' + bookName(t.value)); return; }
     if (t.dataset.shareadd) { if (t.value) run(sb.from('athlete_shares').insert({ athlete_id: t.dataset.shareadd, user_id: t.value }), 'Shared with ' + pname(t.value)); return; }
     if (t.dataset.rstat) { const a = byId(t.dataset.rstat); if (a) { a.rstat = t.value || null; const o = (RSTAT[a.lvl] || []).find(x => x[0] === a.rstat); const lab = t.closest('.rstat'); if (lab && o) { lab.style.setProperty('--sc', o[2]); t.querySelector('option[value=""]')?.remove(); } run(sb.from('athletes').update({ roster_status: a.rstat }).eq('id', a.id), fullName(a) + ': ' + (o ? o[1].toLowerCase() : 'status cleared')); } return; }
     if (t.dataset.tcol) { const v = t.value.toUpperCase(), s = SCHOOLS.find(x => x.id === t.dataset.tsch); if (s && isHex(v)) { s[t.dataset.tcol] = v; if (t.dataset.tcol === 'color_secondary' && !isHex(s.color_primary)) s.color_primary = '#2A2A2E'; run(sb.from('schools').update({ color_primary: s.color_primary, color_secondary: s.color_secondary || null }).eq('id', s.id), s.name + ' colors saved'); } return; }
@@ -1936,7 +2025,7 @@ function loginView(mode = 'in', msg = '') {
       <h2>${mode === 'up' ? 'Create your account' : mode === 'reset' ? 'Reset your password' : 'Sign in'}</h2>
       ${mode === 'up' ? '<div class="field"><label for="a_first">First name</label><input id="a_first" autocomplete="given-name"></div><div class="field"><label for="a_last">Last name</label><input id="a_last" autocomplete="family-name"></div>' : ''}
       <div class="field"><label for="a_email">Email</label><input id="a_email" type="email" autocomplete="email"></div>
-      ${mode !== 'reset' ? `<div class="field"><label for="a_pass">Password</label><input id="a_pass" type="password" autocomplete="${mode === 'up' ? 'new-password' : 'current-password'}"></div>` : ''}
+      ${mode !== 'reset' ? `<div class="field"><label for="a_pass">Password</label><div class="password-wrap"><input id="a_pass" type="password" autocomplete="${mode === 'up' ? 'new-password' : 'current-password'}"><button class="password-toggle" type="button" data-password-toggle="a_pass" aria-controls="a_pass" aria-pressed="false">Show</button></div></div>` : ''}
       <p class="err" id="a_err">${esc(msg)}</p>
       <button class="btn go" type="submit">${mode === 'up' ? 'Create account' : mode === 'reset' ? 'Send reset link' : 'Sign in'}</button>
       <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:14px">
@@ -1944,6 +2033,15 @@ function loginView(mode = 'in', msg = '') {
       </div>
     </form></div>`;
   root.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => loginView(b.dataset.mode));
+  root.querySelectorAll('[data-password-toggle]').forEach(b => b.onclick = () => {
+    const input = $(b.dataset.passwordToggle);
+    if (!input) return;
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    b.textContent = show ? 'Hide' : 'Show';
+    b.setAttribute('aria-pressed', String(show));
+    input.focus();
+  });
   $('auth').onsubmit = async e => {
     e.preventDefault();
     const email = $('a_email').value.trim(), pass = $('a_pass')?.value || '', err = $('a_err');
@@ -1967,7 +2065,7 @@ function loginView(mode = 'in', msg = '') {
 }
 function newPasswordView() {
   root.innerHTML = `<div class="login"><section class="brand"><a class="logo" href="#">${MARK}<b>Legacy</b><span>arm</span></a><div><h1>New <em>password.</em></h1></div><span></span></section>
-    <form id="np" novalidate><h2>New password</h2><div class="field"><label for="np_pass">Password</label><input id="np_pass" type="password" autocomplete="new-password"></div><p class="err" id="np_err"></p><button class="btn go" type="submit">Save password</button></form></div>`;
+    <form id="np" novalidate><h2>New password</h2><div class="field"><label for="np_pass">Password</label><div class="password-wrap"><input id="np_pass" type="password" autocomplete="new-password"><button class="password-toggle" type="button" data-password-toggle="np_pass" aria-controls="np_pass" aria-pressed="false">Show</button></div></div><p class="err" id="np_err"></p><button class="btn go" type="submit">Save password</button></form></div>`;
   $('np').onsubmit = async e => {
     e.preventDefault();
     const p = $('np_pass').value; if (p.length < 8) { $('np_err').textContent = 'Use at least 8 characters.'; return; }

@@ -221,6 +221,10 @@ dialog .x:hover{background:var(--hover)}
 .parsed .pi:last-child{border-bottom:0}
 .parsed .pi span{font-family:var(--mono);font-size:11.5px;color:var(--dim);padding-top:2px}
 .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+.password-wrap{position:relative;display:flex;align-items:center}
+.password-wrap input{width:100%;padding-right:64px}
+.password-toggle{position:absolute;right:10px;border:0;background:transparent;color:var(--mute);font:500 12px var(--mono);cursor:pointer;padding:7px 4px}
+.password-toggle:hover{color:var(--ink)}
 .field{display:grid;gap:6px}
 .field label{font-family:var(--mono);font-size:11.5px;color:var(--dim)}
 .field input,.field select,.field textarea{width:100%}
@@ -660,3 +664,21 @@ td.prio{width:1%;white-space:nowrap;text-align:right}
 
 .logo img.lsa{height:20px;width:auto;display:block}
 .login .logo img.lsa{height:24px}
+
+
+/* Transfer offer school hats */
+.offer-hats{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:18px 14px;padding:8px 0 18px}
+.offer-hat{display:flex;flex-direction:column;align-items:center;gap:9px;min-width:0;padding:10px 6px;border:1px solid transparent;border-radius:12px;background:transparent;color:var(--ink);cursor:pointer;transition:background .15s,border-color .15s}
+.offer-hat:hover,.offer-hat.selected{background:var(--bg2);border-color:var(--line2)}
+.hat-art{position:relative;display:block;width:86px;height:66px}
+.hat-crown{position:absolute;left:14px;top:7px;width:58px;height:43px;background:var(--hat-color);border:2px solid var(--hat-trim);border-radius:30px 30px 8px 8px;clip-path:polygon(0 100%,5% 42%,18% 10%,50% 0,82% 10%,95% 42%,100% 100%)}
+.hat-mark{position:absolute;z-index:1;left:50%;top:24px;transform:translateX(-50%);display:grid;place-items:center;min-width:25px;height:22px;padding:0 4px;border-radius:5px;background:var(--hat-trim);color:var(--hat-color);font:700 10px var(--mono);letter-spacing:-.04em}
+.hat-brim{position:absolute;left:3px;bottom:5px;width:80px;height:15px;background:var(--hat-color);border:2px solid var(--hat-trim);border-radius:50% 50% 48% 48%;transform:rotate(-4deg);box-shadow:0 4px 0 rgba(0,0,0,.12)}
+.hat-school{font-size:12.5px;line-height:1.25;text-align:center;max-width:100%;overflow-wrap:anywhere}
+.offer-hat-detail{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:12px;padding:16px;border:1px solid var(--line2);border-radius:10px;background:var(--bg2)}
+.offer-hat-detail>div{display:grid;gap:4px}
+.offer-hat-detail .mono{font-size:10.5px;color:var(--dim)}
+.offer-hat-detail b{font-size:13.5px;font-weight:500}
+.offer-hat-detail p{grid-column:1/-1;margin:4px 0 0;color:var(--mute);font-size:13px}
+.offer-hat-actions{display:flex;align-items:center;gap:14px;grid-column:1/-1}
+@media(max-width:560px){.offer-hats{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 6px}.hat-art{transform:scale(.9)}}
