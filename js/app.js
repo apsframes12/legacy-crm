@@ -906,7 +906,7 @@ function portalOfferTable(a, offers) {
  const hats = sorted.map(o => {
    const school = SCHOOLS.find(x => x.id === o.school_id);
    const name = school?.name || 'Unknown school';
-   const initials = name.split(/\\s+/).filter(Boolean).slice(0, 3).map(x => x[0]).join('').toUpperCase();
+   const initials = name.split(/\s+/).filter(Boolean).slice(0, 3).map(x => x[0]).join('').toUpperCase();
    const primary = isHex(school?.color_primary) ? school.color_primary : '#243b67';
    const secondary = isHex(school?.color_secondary) ? school.color_secondary : '#ffffff';
    return `<button type="button" class="offer-hat${selectedPortalOffer === o.id ? ' selected' : ''}" data-offer-hat="${o.id}" aria-pressed="${selectedPortalOffer === o.id}" aria-label="View ${esc(name)} offer details">
