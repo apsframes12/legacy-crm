@@ -99,14 +99,21 @@ async function load() {
     q(sb.from('portal_offers').select('*').order('created_at', { ascending: false }))
   ]);
   let schoolRows = schools;
-  if (isAdmin() && schoolRows.length && !schoolRows.some(s => s.logo_url)) {
+  if (isAdmin() && schoolRows.some(s => s.kind === 'college' && !s.logo_url)) {
     try {
       const sync = await sb.functions.invoke('cfbd-schools-sync', { body: {} });
       if (!sync.error && sync.data?.ok) {
         schoolRows = await q(sb.from('schools').select('id,name,kind,roster_url,color_primary,color_secondary,conference,division,logo_url'));
         console.info('CFBD school metadata synced:', sync.data.updated_count, 'schools');
-      } else if (sync.error) console.warn('CFBD school sync:', sync.error.message);
-    } catch (e) { console.warn('CFBD school sync unavailable:', e); }
+      } else {
+        const reason = sync.data?.error || sync.error?.message || 'unknown error';
+        console.warn('CFBD school sync:', reason);
+        toast('CFBD school sync failed: ' + reason);
+      }
+    } catch (e) {
+      console.warn('CFBD school sync unavailable:', e);
+      toast('CFBD school sync unavailable. Check the CFBD key and try again.');
+    }
   }
   const portalFinancials = canMoney() ? await q(sb.from('portal_offer_financials').select('*')) : [];
   const deals = canMoney() ? await q(sb.from('deals').select('*')) : await q(sb.rpc('deals_overview'));
