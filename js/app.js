@@ -715,7 +715,7 @@ function vContracts() {
   <div class="kpis k4">${kpi('in the vault', CONTRACTS.length, CONTRACTS.filter(k => k.file_path).length + ' with files', 'hot')}${kpi('signed with Legacy', CONTRACTS.filter(k => LEGACYK(k) && k.status === 'signed').length, 'of ' + A.length + ' athletes')}${kpi('NIL and brand', CONTRACTS.filter(k => !LEGACYK(k)).length, money0(CONTRACTS.filter(k => !LEGACYK(k) && k.status === 'signed').reduce((n, k) => n + (k.value_cents || 0) / 100, 0)) + ' signed value')}${kpi('ending in 60 days', ending.length, ending.map(k => k.counterparty).slice(0, 2).join(', '), ending.length ? 'bad' : '')}</div>
   <div class="chips">${VF.map(([k, t]) => `<button class="chip${vaultF === k ? ' on' : ''}" data-vf="${k}" type="button">${t}</button>`).join('')}</div>
   ${groups.length ? `<div class="vault">${groups.map(g => `<section class="panel"><header><a class="who" href="#a-${g.a.id}">${AV(g.a, 'sm')}<h2>${esc(fullName(g.a))}</h2></a><div class="pr"><span class="mono">${pl(g.ks.length, 'document')}</span></div></header><div class="pb">${contractTable(g.ks, false)}</div></section>`).join('')}</div>` : empty(CONTRACTS.length ? 'Nothing matches this filter.' : 'The vault is empty. Add each athlete\'s Legacy agreement and their NIL contracts with "Add to vault".')}
-  <p class="mono mt">files are stored privately and open with a link that expires after 10 minutes. e-signature needs a DocuSign account.</p>`;
+  <p class="mono mt">files are stored privately and open with a link that expires after 10 minutes. Free DocuSeal Basic supports 10 signature-request emails per month; signed PDFs are uploaded back into this vault.</p>`;
 }
 function athleteVault(a) {
   if (!canMoney()) return `<div class="lock">${lockIcon()}Contracts and deal amounts are hidden for your role.</div>` + panel('Deals & business', '', a.deals.length ? `<div class="scroll"><table><thead><tr><th>brand</th><th>type</th><th>stage</th><th>ends</th></tr></thead><tbody>${a.deals.map(d => `<tr><td><div class="nm">${esc(d.b)}</div></td><td>${esc(d.k)}</td><td>${st(dealCol(d.s), cap(d.s))}</td><td class="mono">${d.end == null ? '' : fmt(d.end).toLowerCase()}</td></tr>`).join('')}</tbody></table></div>` : empty('No deals yet.'), 'mt');
@@ -1339,7 +1339,7 @@ async function sendContractToPortal(id) {
   if (!k.file_path) { toast('Upload the contract PDF to the vault before publishing it.'); return; }
   const existingPortal = k.portal_contract_id ? PCON.find(x => x.id === k.portal_contract_id) : null;
   openForm('Publish contract', [
-    { id: 'instructions', type: 'note', wide: true, value: 'Free DocuSeal workflow: publish the PDF here, then open DocuSeal Basic, upload the PDF, add the required Athlete, Parent/Guardian (if a minor), and Company signing fields, and send the signing email from DocuSeal. The athlete signs using that secure email link. After everyone signs, download the completed PDF and add it to the Contract Vault.' },
+    { id: 'instructions', type: 'note', wide: true, value: 'Free DocuSeal Basic workflow (10 signature-request emails/month): publish the PDF here, then open DocuSeal Basic, upload the PDF, add the required Athlete, Parent/Guardian (if a minor), and Company signing fields, and send the signing email from DocuSeal. The athlete signs using that secure email link. After everyone signs, download the completed PDF and add it to the Contract Vault.' },
     { id: 'publish', label: 'Show contract on athlete page', type: 'checkbox', value: true }
   ], async v => {
     try {
@@ -1368,7 +1368,7 @@ async function portalUpload(a) {
   const file = await pickFile('.pdf,application/pdf'); if (!file) return;
   if (!/pdf$/i.test(file.type) && !/\\.pdf$/i.test(file.name)) { toast('Use a PDF.'); return; }
   openForm('Contract for ' + a.first + '\'s athlete page', [
-    { id: 'info', type: 'note', wide: true, value: file.name + '. Free signing workflow: publish it here, then send it from DocuSeal Basic. The athlete signs from DocuSeal’s secure email link.' },
+    { id: 'info', type: 'note', wide: true, value: file.name + '. Free DocuSeal Basic signing workflow (10 signature-request emails/month): publish it here, then send it from DocuSeal Basic. The athlete signs from DocuSeal’s secure email link.' },
     { id: 'title', label: 'Title they see', value: 'NIL Management Agreement', req: true, wide: true },
     { id: 'show', label: 'Show it on ' + a.first + '\'s page now', type: 'checkbox', value: false }
   ], async v => {
