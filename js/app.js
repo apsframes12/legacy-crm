@@ -25,6 +25,7 @@ const money = v => '$' + Number(v).toLocaleString('en-US');
 const ht = i => i ? Math.floor(i / 12) + '-' + (i % 12) : '';
 const pl = (n, w, ws) => n + ' ' + (n === 1 ? w : (ws || w + 's'));
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : '';
+let AGR = [];
 const SHOWCR = new Set();
 const toast = msg => { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = 'none', 2800); };
 const fail = (e, what) => { console.error(e); toast((what || 'That didn\'t save') + ': ' + (e.message || e)); };
@@ -130,6 +131,7 @@ async function load() {
   SHARES = await q(sb.from('athlete_shares').select('*')).catch(() => []);
   ABM = await q(sb.from('athlete_book_memberships').select('*')).catch(() => []);
   CHECKS = await q(sb.from('athlete_checklist').select('athlete_id,item')).catch(() => []);
+  AGR = await q(sb.from('signed_agreements').select('*').order('created_at', { ascending: false }).limit(300)).catch(() => []);
   try { const td = iso(today()); DISMISS = (await q(sb.from('move_dismissals').select('athlete_id,move_key,kind,hide_until'))).filter(x => x.hide_until >= td); } catch (e) { DISMISS = []; console.warn('move_dismissals', e); }
   const contracts = canMoney() ? await q(sb.from('contracts').select('*').order('created_at', { ascending: false })) : [];
   if (canMoney()) {
@@ -1460,8 +1462,62 @@ async function importSave() {
   } catch (e) { err.textContent = (n ? pl(n, 'player') + ' added before this stopped. ' : '') + (e.message || String(e)); btn.disabled = false; btn.textContent = 'Try the rest again'; IMP.rows.forEach((r, i) => { if (i < IMP.rows.indexOf(list[n]) && r.status === 'new') r.status = 'dupe'; }); if (n) await load(); }
 }
 
+
+/* ---------------- Dec 31: signed agreements (built-in signing, free) ---------------- */
+const SIGN_URL = 'https://apsframes12.github.io/legacy-crm/sign/';
+const canCounter = () => ['admin', 'agent'].includes(me.role);
+function vAgreements() {
+  const wait = AGR.filter(x => x.status === 'awaiting_company'), done = AGR.filter(x => x.status === 'completed');
+  const when = t => t ? new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '–';
+  const row = x => `<tr><td><div class="nm">${esc(x.athlete_name)}</div><span class="mono">${esc([x.athlete_school, x.is_minor ? 'minor, guardian signed' : ''].filter(Boolean).join(' · ').toLowerCase())}</span></td>
+    <td style="color:var(--mute)">${esc(x.athlete_email)}${x.athlete_phone ? '<br>' + esc(x.athlete_phone) : ''}</td><td>${when(x.athlete_signed_at)}</td>
+    <td>${x.status === 'completed' ? `<span class="tag">signed by both · ${when(x.company_signed_at)}</span>` : `<span class="tag">waiting on Legacy</span>${x.notify_error ? `<br><span class="mono">${esc(x.notify_error.toLowerCase())}</span>` : x.chris_notified_at ? '<br><span class="mono">chris emailed</span>' : ''}`}</td>
+    <td><button class="btn sm" type="button" data-agview="${x.id}">View PDF</button>${x.status === 'awaiting_company' && canCounter() ? ` <button class="btn sm go" type="button" data-agsign="${x.id}">Countersign</button>` : ''}</td></tr>`;
+  const table = list => `<div class="scroll"><table class="stacked"><thead><tr><th>athlete</th><th>contact</th><th>signed</th><th>status</th><th></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>`;
+  return `<div class="pagehead"><div><p class="kicker">${pl(wait.length, 'agreement')} waiting on Legacy · ${done.length} fully signed</p><h1>Signed <em>agreements.</em></h1></div></div>
+  ${panel('Signing link', '', `<div class="kv"><span>Send this to any prospect. They read the agreement, fill in their details once, and sign. You get them here.</span><span><input class="aglink" value="${SIGN_URL}" readonly aria-label="Signing link"> <button class="btn sm go" type="button" data-agcopy>Copy link</button></span></div>`)}
+  ${panel('Waiting on Legacy to countersign', wait.length ? `<span class="mono">${wait.length}</span>` : '', wait.length ? table(wait) : empty('Nothing waiting.'), 'mt')}
+  ${panel('Fully signed', done.length ? `<span class="mono">${done.length}</span>` : '', done.length ? table(done) : empty('No fully signed agreements yet.'), 'mt')}`;
+}
+async function agCall(body) {
+  const r = await sb.functions.invoke('agreement', { body });
+  if (r.error) { let m = r.error.message; try { m = (await r.error.context.json()).error || m; } catch (e) { /* keep message */ } throw new Error(m); }
+  return r.data;
+}
+function counterDialog(x) {
+  let dlg = $('agdlg');
+  if (!dlg) { dlg = document.createElement('dialog'); dlg.id = 'agdlg'; document.body.appendChild(dlg); }
+  dlg.innerHTML = `<header><h2>Countersign for <em>Legacy.</em></h2><button class="x" type="button" data-agclose aria-label="Close">×</button></header>
+    <div class="body"><p class="mono">${esc(x.athlete_name)} signed ${new Date(x.athlete_signed_at).toLocaleDateString()}. Your signature goes on the "By" line on page 4, with today's date.</p>
+    <div class="agpad"><canvas id="agsig" aria-label="Draw your signature"></canvas></div>
+    <p class="err" id="agerr" role="alert"></p>
+    <div class="acts"><button class="btn" type="button" data-agclear>Clear</button><button class="btn" type="button" data-agview="${x.id}">View their signed copy</button><button class="btn go" type="button" data-agdo="${x.id}">Sign for Legacy</button></div></div>`;
+  dlg.showModal();
+  const c = $('agsig'), ctx = c.getContext('2d'), r = c.getBoundingClientRect(), d = devicePixelRatio || 1; let on = false, last = null; c.inked = false;
+  c.width = r.width * d; c.height = r.height * d; ctx.scale(d, d); ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.strokeStyle = '#0b1b44';
+  const pt = e => { const b = c.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+  c.onpointerdown = e => { on = true; last = pt(e); c.setPointerCapture(e.pointerId); };
+  c.onpointermove = e => { if (!on) return; const p = pt(e); ctx.beginPath(); ctx.moveTo(...last); ctx.lineTo(...p); ctx.stroke(); last = p; c.inked = true; };
+  c.onpointerup = c.onpointercancel = () => { on = false; };
+  dlg.onclick = async e => {
+    if (e.target === dlg || e.target.closest('[data-agclose]')) { dlg.close(); return; }
+    if (e.target.closest('[data-agclear]')) { ctx.clearRect(0, 0, c.width, c.height); c.inked = false; return; }
+    const go = e.target.closest('[data-agdo]'); if (!go) return;
+    if (!c.inked) { $('agerr').textContent = 'Draw your signature first.'; return; }
+    go.disabled = true; go.textContent = 'Signing…';
+    try { await agCall({ action: 'countersign', id: x.id, signature: c.toDataURL('image/png') }); dlg.close(); await refresh('Countersigned. ' + x.athlete_name + '\'s agreement is fully signed.'); }
+    catch (er) { $('agerr').textContent = er.message; go.disabled = false; go.textContent = 'Sign for Legacy'; }
+  };
+}
+
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-agview]'); if (!b) return;
+  const w = window.open('', '_blank');
+  try { const { url } = await agCall({ action: 'file', id: b.dataset.agview }); if (w) w.location = url; else location.href = url; }
+  catch (er) { if (w) w.close(); toast('The PDF didn\'t open: ' + er.message); }
+});
 /* ---------------- shell + router ---------------- */
-const NAV = [['Overview', [['today', 'My day'], ['desk', 'Desk'], ['calendar', 'Calendar'], ['tasks', 'Tasks']]], ['Athletes', [['portal', 'Transfer portal'], ['athletes', 'Roster'], ['recruiting', 'Recruiting'], ['prospects', 'Prospects']]], ['Business', [['deals', 'Deals'], ['contracts', 'Contract vault'], ['content', 'Content']]], ['Admin', [['team', 'Team']]]];
+const NAV = [['Overview', [['today', 'My day'], ['desk', 'Desk'], ['calendar', 'Calendar'], ['tasks', 'Tasks']]], ['Athletes', [['portal', 'Transfer portal'], ['athletes', 'Roster'], ['recruiting', 'Recruiting'], ['prospects', 'Prospects']]], ['Business', [['deals', 'Deals'], ['contracts', 'Contract vault'], ['agreements', 'Agreements'], ['content', 'Content']]], ['Admin', [['team', 'Team']]]];
 const navOk = k => k !== 'contracts' || canMoney();
 const ROUTES = NAV.flatMap(g => g[1].map(x => x[0]));
 const BOT = (sz = 24, cls = '') => `<svg class="bot ${cls}" width="${sz}" height="${sz}" viewBox="0 0 48 48" aria-hidden="true"><line x1="24" y1="5" x2="24" y2="12" stroke="#c8ff3d" stroke-width="2.4" stroke-linecap="round"/><circle cx="24" cy="4.5" r="3" fill="#c8ff3d"/><path d="M4 27C8 13.5 40 13.5 44 27C40 40.5 8 40.5 4 27Z" fill="#c8ff3d"/><path d="M17.5 18.6H30.5M20 16.8V20.4M23 16.6V20.6M26 16.6V20.6M29 16.8V20.4" stroke="#0b0b0c" stroke-width="1.8" stroke-linecap="round"/><rect x="12" y="23" width="24" height="9" rx="4.5" fill="#0b0b0c"/><circle class="eye" cx="18.5" cy="27.5" r="2.3" fill="#c8ff3d"/><circle class="eye" cx="29.5" cy="27.5" r="2.3" fill="#c8ff3d"/><path d="M21 35.2H27" stroke="#0b0b0c" stroke-width="1.8" stroke-linecap="round"/></svg>`;
@@ -1551,11 +1607,11 @@ async function render() {
   const a = h.startsWith('a-') ? byId(h.slice(2)) : null;
   if (a && a.id !== lastAth) { ptab = 'overview'; lastAth = a.id; }
   const route = a ? (a.lvl === 'hs' ? 'recruiting' : a.lvl === 'pro' ? 'athletes' : 'portal') : (ROUTES.includes(h) ? h : h === 'headshots' ? 'athletes' : 'today');
-  const badge = { portal: A.filter(x => x.lvl === 'college' && ['entered', 'visiting'].includes(x.portal?.stage)).length, tasks: TASKS.filter(t => t.whoAll.includes(me.id) && !t.done).length, prospects: PROSPECTS.filter(p => p.next_step_on && !['signed', 'passed'].includes(p.stage) && offset(p.next_step_on) <= 0).length, content: MEDIA.filter(m => m.status === 'new').length, team: Object.values(PEOPLE).filter(p => p.role === 'pending' && !['cutroom', 'athlete'].includes(p.signup_app)).length };
+  const badge = { agreements: AGR.filter(x => x.status === 'awaiting_company').length || 0, portal: A.filter(x => x.lvl === 'college' && ['entered', 'visiting'].includes(x.portal?.stage)).length, tasks: TASKS.filter(t => t.whoAll.includes(me.id) && !t.done).length, prospects: PROSPECTS.filter(p => p.next_step_on && !['signed', 'passed'].includes(p.stage) && offset(p.next_step_on) <= 0).length, content: MEDIA.filter(m => m.status === 'new').length, team: Object.values(PEOPLE).filter(p => p.role === 'pending' && !['cutroom', 'athlete'].includes(p.signup_app)).length };
   $('nav').innerHTML = NAV.map(([g, items]) => `<div class="ng"><span class="mono">${g.toLowerCase()}</span>${items.filter(([k]) => navOk(k)).map(([k, t]) => `<a href="#${k}" class="${k === route ? 'on' : ''}">${t}${badge[k] ? `<i>${badge[k]}</i>` : ''}</a>`).join('')}${g === 'Athletes' ? `<a href="${PF_URL}" class="ext">ProgramFit<i>↗</i></a>` : ''}${g === 'Business' ? `<a href="${STUDIO_URL}" class="ext">Legacy Studio<i>↗</i></a>` : ''}</div>`).join('');
   renderTabs(route, badge);
   const seq = ++renderSeq;
-  const html = a ? await vAthlete(a) : h === 'headshots' ? vHeadshots() : ({ today: vToday, desk: vDesk, portal: vPortal, athletes: vAthletes, recruiting: vRecruiting, prospects: vProspects, deals: vDeals, contracts: vContracts, content: vContent, tasks: vTasks, calendar: vCalendar, team: vTeam })[route]();
+  const html = a ? await vAthlete(a) : h === 'headshots' ? vHeadshots() : ({ today: vToday, desk: vDesk, portal: vPortal, athletes: vAthletes, recruiting: vRecruiting, prospects: vProspects, deals: vDeals, contracts: vContracts, agreements: vAgreements, content: vContent, tasks: vTasks, calendar: vCalendar, team: vTeam })[route]();
   if (seq === renderSeq) { $('view').innerHTML = html; loadThumbs(); loadAvatars(); if (h === 'headshots' && HSGO) { const g = byId(HSGO); HSGO = null; if (g) findHeadshot(g).then(() => paintHS(g)); } }
 }
 const current = () => { const h = location.hash.slice(1); return h.startsWith('a-') ? byId(h.slice(2)) : null; };
@@ -2333,6 +2389,8 @@ function bindView(view) {
     if ((el = g('[data-mnow]'))) { const m = MOVES[+el.dataset.mnow]; if (m) { el.disabled = true; run(sb.from('move_dismissals').insert({ athlete_id: m.a, move_key: moveKey(m), kind: 'snooze', hide_until: iso(D(7)) }), 'Hidden for a week'); } return; }
     if ((el = g('[data-mdone]'))) { const m = MOVES[+el.dataset.mdone]; if (m) { el.disabled = true; moveDone(m); } return; }
     if ((el = g('[data-move]'))) { const m = MOVES[+el.dataset.move]; if (m) taskForm(m.a, null, { title: m.p, athlete: m.a, due: iso(D(m.due)), source: 'system' }); return; }
+    if ((el = g('[data-agcopy]'))) { try { await navigator.clipboard.writeText(SIGN_URL); toast('Signing link copied'); } catch (e) { document.querySelector('.aglink')?.select(); toast('Press copy on your keyboard'); } return; }
+    if ((el = g('[data-agsign]'))) { const x = AGR.find(r => r.id === el.dataset.agsign); if (x) counterDialog(x); return; }
     if ((el = g('[data-pin]'))) { el.disabled = true; enterPortal(byId(el.dataset.pin)); return; }
     if ((el = g('[data-snooze]'))) { const [id, n] = el.dataset.snooze.split('|'); el.disabled = true; snoozeTask(id, +n); return; }
     if ((el = g('[data-dismiss]'))) { run(sb.from('alerts').update({ dismissed_at: new Date().toISOString() }).eq('id', el.dataset.dismiss), 'Dismissed'); return; }
