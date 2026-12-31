@@ -683,3 +683,13 @@ td.prio{width:1%;white-space:nowrap;text-align:right}
 .offer-hat-detail p{grid-column:1/-1;margin:4px 0 0;color:var(--mute);font-size:13px}
 .offer-hat-actions{display:flex;align-items:center;gap:14px;grid-column:1/-1}
 @media(max-width:560px){.offer-hats{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 6px}.hat-art{transform:scale(.9)}}
+
+/* Commitment-day hats: hover card on computers, tap for full details everywhere */
+.offer-hat{position:relative}
+.offer-hat.committed{border-color:var(--neon);box-shadow:0 0 0 1px var(--neon) inset}
+.hat-flag{font-family:var(--mono);font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--neon)}
+.hat-tip{display:none;position:absolute;z-index:5;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);min-width:180px;padding:10px 12px;border:1px solid var(--line2);border-radius:10px;background:#07080b;box-shadow:0 12px 32px rgba(0,0,0,.55);text-align:left;pointer-events:none}
+.hat-tip span{display:flex;justify-content:space-between;gap:12px;font-size:12px;line-height:1.7;color:var(--ink);white-space:nowrap}
+.hat-tip i{font-style:normal;color:var(--dim);font-family:var(--mono);font-size:10.5px}
+@media(hover:hover){.offer-hat:hover .hat-tip,.offer-hat:focus-visible .hat-tip{display:block}}
+.offer-hat-detail h4{grid-column:1/-1;margin:0;font-size:15px;font-weight:600}

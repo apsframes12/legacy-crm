@@ -33,12 +33,12 @@ Deno.serve(async (req) => {
     if (!Array.isArray(teams) || !teams.length) return json({ error: "cfbd_returned_no_teams" }, 502);
     const { data: schools, error: schoolError } = await admin.from("schools").select("id,name,kind,logo_url,conference,division,color_primary,color_secondary").eq("kind", "college");
     if (schoolError) throw schoolError;
-    const aliases: Record<string, string> = { famu: "floridaam", uconn: "connecticut" };
+    const aliases: Record<string, string> = { famu: "floridaam", uconn: "connecticut", penn: "pennsylvania" };
     const byName = new Map<string, any>();
     for (const team of teams) { const k = norm(team.school); if (k) byName.set(k, team); }
     const updated: string[] = [], unmatched: string[] = [];
     for (const school of schools || []) {
-      const team = byName.get(aliases[norm(school.name)] || norm(school.name));
+      const team = byName.get(norm(school.name)) || byName.get(aliases[norm(school.name)] || "");
       if (!team) { unmatched.push(school.name); continue; }
       const logo = Array.isArray(team.logos) ? team.logos.find((x: unknown) => typeof x === "string" && /^https:\/\//.test(x)) : null;
       const patch: Record<string, string> = {};

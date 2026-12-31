@@ -41,7 +41,7 @@ const RCOL = { interest: 'var(--grey)', contact: 'var(--grey)', offer: 'var(--in
 const isVisit = s => s === 'official_visit' || s === 'unofficial_visit';
 const DKIND = { nil: 'NIL', endorsement: 'Endorsement', appearance: 'Appearance', social: 'Social', merch: 'Merch', camp: 'Camp', other: 'Other' };
 const KMAP = { portal_window: 'portal', visit: 'visit', meeting: 'meeting', signing_day: 'portal', deadline: 'portal', game: 'game', dead_period: 'other', quiet_period: 'other' };
-const KCOL = { task: 'var(--neon)', portal: 'var(--lime)', visit: 'var(--amber)', game: 'var(--coral)', deal: 'var(--ink)', birthday: '#d9a6ff', meeting: 'var(--blue)', prospect: '#7fe0c8', other: 'var(--grey)' };
+const KCOL = { task: 'var(--neon)', teamtask: '#5b8dff', portal: 'var(--lime)', visit: 'var(--amber)', game: 'var(--coral)', deal: 'var(--ink)', birthday: '#d9a6ff', meeting: 'var(--blue)', prospect: '#7fe0c8', other: 'var(--grey)' };
 const SEVC = { urgent: 'var(--red)', warning: 'var(--amber)', info: 'var(--blue)' };
 const SRC = { manual: 'Manual', quick_update: 'Quick update', assistant: 'Assistant', system: 'System' };
 const dealCol = s => s === 'active' || s === 'signed' ? 'var(--neon)' : s === 'completed' || s === 'lost' ? 'var(--grey)' : 'var(--amber)';
@@ -51,7 +51,7 @@ let session = null, me = null;
 let PEOPLE = {}, A = [], SCHOOLS = [], TASKS = [], UPDATES = [], KEYDATES = [], ALERTS = [], PORTAL_OFFERS = [];
 let INTEL = [], PROSPECTS = [], CONTRACTS = [], QUEUE = [], MEDIA = [], PARTNERS = [];
 let BOOKS = [], BMEM = [], SHARES = [], ABM = [], WAITING = [];
-let PCON = [], PINV = [], PLOG = [], PQS = [];
+let PCON = [], PINV = [], PLOG = [], PQS = [], QA = [], qaF = 'review';
 let calSeenTask = false, vaultF = 'all', hlevel = 'all', tfilter = 'mine', ptab = 'overview', calMonth = 0, calTypes = null, rosterSort = 'priority', rosterSaving = false, selectedPortalOffer = null, selectedRecruitingSchool = null;
 const canMoney = () => !!me && (me.role === 'admin' || me.can_view_finances);
 const canPrivate = () => !!me && (me.role === 'admin' || me.can_view_private);
@@ -99,7 +99,9 @@ async function load() {
     q(sb.from('portal_offers').select('*').order('created_at', { ascending: false }))
   ]);
   let schoolRows = schools;
-  if (isAdmin() && schoolRows.some(s => s.kind === 'college' && !s.logo_url)) {
+  const syncDay = 'arm-cfbd-sync-' + new Date().toISOString().slice(0, 10);
+  if (isAdmin() && schoolRows.some(s => s.kind === 'college' && !s.logo_url) && !localStorage.getItem(syncDay)) {
+    localStorage.setItem(syncDay, '1');
     try {
       const sync = await sb.functions.invoke('cfbd-schools-sync', { body: {} });
       if (!sync.error && sync.data?.ok) {
@@ -116,6 +118,8 @@ async function load() {
     }
   }
   const portalFinancials = canMoney() ? await q(sb.from('portal_offer_financials').select('*')) : [];
+  const athleteMoney = canMoney() ? await q(sb.from('athlete_financials').select('*')).catch(() => []) : [];
+  athletes.forEach(a => { const f = athleteMoney.find(x => x.athlete_id === a.id); a.projection_college_annual_earnings = f?.projection_college_annual_earnings ?? null; a.college_annual_earnings = f?.college_annual_earnings ?? null; });
   const deals = canMoney() ? await q(sb.from('deals').select('*')) : await q(sb.rpc('deals_overview'));
   const stats = await q(sb.from('athlete_stats').select('*').order('season', { ascending: false }));
   const shots = await q(sb.from('athlete_photos').select('*').order('season', { ascending: false })).catch(() => []);
@@ -124,6 +128,7 @@ async function load() {
   BMEM = await q(sb.from('book_members').select('*')).catch(() => []);
   SHARES = await q(sb.from('athlete_shares').select('*')).catch(() => []);
   ABM = await q(sb.from('athlete_book_memberships').select('*')).catch(() => []);
+  QA = isAdmin() ? await q(sb.from('contract_qa').select('*').order('sort')).catch(() => []) : [];
   try { const td = iso(today()); DISMISS = (await q(sb.from('move_dismissals').select('athlete_id,move_key,kind,hide_until'))).filter(x => x.hide_until >= td); } catch (e) { DISMISS = []; console.warn('move_dismissals', e); }
   const contracts = canMoney() ? await q(sb.from('contracts').select('*').order('created_at', { ascending: false })) : [];
   if (canMoney()) {
@@ -803,14 +808,14 @@ function vTasks() {
   <div class="dash">${groups.map(([g, l]) => panel(g === 'Overdue' ? '<span style="color:var(--red)">Overdue</span>' : g, `<span class="mono">${l.length}</span>`, l.sort((a, b) => (a.due ?? 999) - (b.due ?? 999)).map(t => taskRow(t)).join(''), 's12')).join('') || empty('No tasks here.')}</div>`;
 }
 
-const KLABEL = { task: 'team tasks', portal: 'portal window', visit: 'college visit', game: 'game', deal: 'deal ends', birthday: 'birthday', meeting: 'meeting', prospect: 'prospect follow-up', other: 'other' };
+const KLABEL = { task: 'my tasks', teamtask: 'team tasks', portal: 'portal window', visit: 'college visit', game: 'game', deal: 'deal ends', birthday: 'birthday', meeting: 'meeting', prospect: 'prospect follow-up', other: 'other' };
 function vCalendar() {
   const types = Object.keys(KLABEL);
-  if (!calTypes) calTypes = new Set(types);
+  if (!calTypes) calTypes = new Set(types.filter(t => t !== 'teamtask'));
   const base = today(); base.setDate(1); base.setMonth(base.getMonth() + calMonth);
   const y = base.getFullYear(), m = base.getMonth(), first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate();
   if (!calSeenTask) { calTypes.add('task'); calSeenTask = true; }
-  const mine = TASKS.filter(t => !t.done && t.due != null).map(t => ({ t: t.t, k: 'task', kind: 'task', d: t.due, a: t.a, task: t.id }));
+  const mine = TASKS.filter(t => !t.done && t.due != null).map(t => { const own = t.whoAll.includes(me.id); return { t: t.t, k: own ? 'task' : 'teamtask', kind: 'task', d: t.due, a: t.a, task: t.id }; });
   const ev = [...KEYDATES, ...mine].filter(k => k.d != null && calTypes.has(k.k));
   const cells = [];
   for (let i = 0; i < first; i++) cells.push('<div class="cd off"></div>');
@@ -820,7 +825,7 @@ function vCalendar() {
     cells.push(`<div class="cd${off === 0 ? ' now' : ''}${off < 0 ? ' past' : ''}"><span class="cn">${dd}</span>${list.slice(0, 3).map(k => `<a class="ce" ${k.task ? `href="javascript:void 0" data-etask="${k.task}"` : k.a ? `href="#a-${k.a}"` : ''} style="--c:${KCOL[k.k] || 'var(--grey)'}" title="${esc(k.t)}">${esc(k.t)}</a>`).join('')}${list.length > 3 ? `<span class="mono">+${list.length - 3} more</span>` : ''}</div>`);
   }
   const up = ev.filter(k => k.d >= 0).sort((a, b) => a.d - b.d).slice(0, 14);
-  return `<div class="pagehead"><div><p class="kicker">team tasks, games, visits, portal windows, birthdays, deals and follow-ups</p><h1>The <em>calendar.</em></h1></div><div class="acts">${audBtn('What\'s this week?', 'What\'s this week?')}<button class="btn go" type="button" data-act="add-date">Add event</button></div></div>
+  return `<div class="pagehead"><div><p class="kicker">your tasks, games, visits, portal windows, birthdays, deals and follow-ups</p><h1>The <em>calendar.</em></h1></div><div class="acts">${audBtn('What\'s this week?', 'What\'s this week?')}<button class="btn go" type="button" data-act="add-date">Add event</button></div></div>
   <div class="chips">${types.map(t => `<button class="chip${calTypes.has(t) ? ' on' : ''}" data-ctype="${t}" type="button"><span class="dot" style="background:${KCOL[t]};margin-right:6px"></span>${KLABEL[t]}</button>`).join('')}</div>
   <div class="dash">
     ${panel(`${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][m]} <em>${y}</em>`, '<button class="btn sm" type="button" data-cal="-1">←</button><button class="btn sm" type="button" data-cal="0">Today</button><button class="btn sm" type="button" data-cal="1">→</button>', `<div class="cal"><div class="cw">${WK.map(w => `<span>${w.toLowerCase()}</span>`).join('')}</div><div class="cg">${cells.join('')}</div></div>`, 's8')}
@@ -913,83 +918,102 @@ function contactHistory(a) {
   ${panel('By method', '', hbars(meth.map(mm => ({ label: cap(METH[mm] || mm), value: list.filter(u => (u.method || 'other') === mm).length, color: 'var(--blue)' }))), 's4')}</div>`;
 }
 
-function portalOfferTable(a, offers) {
- if (!offers.length) return empty('No offers tracked yet. Add the first school offer to build this athlete\'s transfer comparison.');
- const sorted = [...offers].sort((x, y) => (y.nil_value_cents || 0) - (x.nil_value_cents || 0));
- const hats = sorted.map(o => {
-   const school = SCHOOLS.find(x => x.id === o.school_id);
-   const name = school?.name || 'Unknown school';
-   const initials = name.split(/\s+/).filter(Boolean).slice(0, 3).map(x => x[0]).join('').toUpperCase();
-   const primary = isHex(school?.color_primary) ? school.color_primary : '#243b67';
-   const secondary = isHex(school?.color_secondary) ? school.color_secondary : '#ffffff';
-   return `<button type="button" class="offer-hat${selectedPortalOffer === o.id ? ' selected' : ''}" data-offer-hat="${o.id}" aria-pressed="${selectedPortalOffer === o.id}" aria-label="View ${esc(name)} offer details">
-     <span class="hat-art" style="--hat-color:${primary};--hat-trim:${secondary}"><span class="hat-crown"></span><span class="hat-mark">${school?.logo_url ? `<img src="${esc(school.logo_url)}" alt="" loading="lazy">` : esc(initials)}</span><span class="hat-brim"></span></span>
-     <span class="hat-school">${esc(name)}</span>
-   </button>`;
- }).join('');
- const selected = sorted.find(o => o.id === selectedPortalOffer);
- const school = selected && SCHOOLS.find(x => x.id === selected.school_id);
- const detail = selected ? `<div class="offer-hat-detail">
-   <div><span class="mono">Competition level</span><b>${esc(selected.competition_level || '–')}</b></div>
-   <div><span class="mono">Conference</span><b>${esc(school?.conference || 'Not recorded')}</b></div>
-   <div><span class="mono">Division</span><b>${esc(school?.division || 'Not recorded')}</b></div>
-   <div><span class="mono">NIL value</span><b>${!canMoney() ? 'Restricted' : selected.nil_value_cents != null ? money(selected.nil_value_cents / 100) : 'Not disclosed'}</b></div>
-   <div><span class="mono">Scholarship</span><b>${esc(selected.scholarship_status || 'Unknown')}</b></div>
-   <div><span class="mono">Expected role</span><b>${esc(selected.expected_role || 'Undetermined')}</b></div>
-   <div><span class="mono">Offer status</span><b>${esc(selected.offer_status || 'Active')}</b></div>
-   <div><span class="mono">Offer date</span><b>${selected.offer_date ? new Date(selected.offer_date + 'T00:00:00').toLocaleDateString() : 'Not recorded'}</b></div>
-   ${selected.coach_name ? `<div><span class="mono">Coach</span><b>${esc(selected.coach_name)}</b></div>` : ''}
-   ${selected.notes ? `<p>${esc(selected.notes)}</p>` : ''}
-   <div class="offer-hat-actions">${edBtn('data-eoffer', selected.id, 'Edit offer')} <button class="link" type="button" data-offer-follow="${selected.id}">Create follow-up task</button></div>
- </div>` : '<p class="hint">Select a school hat to view its offer details.</p>';
- return `<div class="offer-hats">${hats}</div>${detail}`;
+/* Contract answers: the only things Audible may say on athletes' contract pages */
+function vAnswers() {
+  if (!isAdmin()) return `<div class="lock">${lockIcon()}Only an admin can see contract answers.</div>`;
+  const ap = QA.filter(x => x.approved), un = QA.filter(x => x.unsure && !x.approved), open = PQS.filter(x => x.status === 'open');
+  const F = [['review', 'To review'], ['unsure', 'Marked for a closer look'], ['approved', 'Approved'], ['all', 'All']];
+  const list = QA.filter(x => qaF === 'all' || (qaF === 'approved' ? x.approved : qaF === 'unsure' ? x.unsure && !x.approved : !x.approved));
+  const topics = [...new Set(list.map(x => x.topic || 'Other'))];
+  const card = x => `<article class="qa${x.approved ? ' ok' : ''}${x.unsure && !x.approved ? ' warn' : ''}">
+    <div class="qh"><b>${esc(x.question)}</b><span class="mono">${esc(x.section)}</span></div>
+    <p class="qans">${esc(x.answer)}</p>
+    ${x.aliases?.length ? `<p class="mono qal">also matches: ${x.aliases.map(esc).join(' · ')}</p>` : ''}
+    ${x.unsure && x.review_note ? `<p class="qwarn">${esc(x.review_note)}</p>` : ''}
+    <div class="qacts">${x.approved ? `${st('var(--neon)', 'Approved')} <button class="btn sm" type="button" data-qaun="${x.id}">Take back</button>` : `<button class="btn sm go" type="button" data-qaok="${x.id}">Approve</button>`}<button class="btn sm" type="button" data-qaed="${x.id}">Edit</button></div></article>`;
+  return `<div class="pagehead"><div><p class="kicker">what audible may say on an athlete's contract page</p><h1>Contract <em>answers.</em></h1><p class="sub">Audible answers an athlete only with an approved answer below, word for word. Every other question goes to an agent as a task. Nothing here is live until you approve it.</p></div><div class="acts"><button class="btn" type="button" data-act="qa-add">Add a question</button></div></div>
+  <div class="kpis k4">${kpi('drafted', QA.length, 'from the LSA NIL agreement')}${kpi('approved', ap.length, ap.length ? 'Audible can use these' : 'none live yet', ap.length ? 'hot' : '')}${kpi('closer look', un.length, 'wording to check first', un.length ? 'bad' : '')}${kpi('sent to agents', open.length, 'athlete questions open', open.length ? 'bad' : '')}</div>
+  <p class="sub" style="margin:0 0 14px">To try questions the way an athlete would, open an athlete's Contract vault tab and choose Preview. Tests there can use drafts and make no tasks.</p>
+  <div class="chips">${F.map(([k, t]) => `<button class="chip${qaF === k ? ' on' : ''}" data-qaf="${k}" type="button">${t}</button>`).join('')}</div>
+  ${list.length ? topics.map(tp => `<h3 class="aph">${esc(tp)}</h3><div class="qagrid">${list.filter(x => (x.topic || 'Other') === tp).map(card).join('')}</div>`).join('') : empty(qaF === 'review' ? 'Nothing left to review.' : 'Nothing here.')}`;
+}
+function qaForm(x) {
+  openForm(x ? 'Edit answer' : 'Add a question', [
+    { id: 'info', type: 'note', wide: true, value: 'Keep the answer to the contract\'s own words and name the section. Audible shows it exactly as written.' },
+    { id: 'topic', label: 'Topic', value: x?.topic || '', list: [...new Set(QA.map(y => y.topic).filter(Boolean))] },
+    { id: 'section', label: 'Section', value: x?.section || '', req: true },
+    { id: 'question', label: 'Question', value: x?.question || '', req: true, wide: true },
+    { id: 'aliases', label: 'Other ways athletes might ask it (one per line)', type: 'textarea', value: (x?.aliases || []).join('\n') },
+    { id: 'answer', label: 'Answer', type: 'textarea', value: x?.answer || '', req: true },
+    { id: 'approved', label: 'Approved for athletes', type: 'checkbox', value: !!x?.approved }
+  ], async v => {
+    const row = { topic: v.topic || null, section: v.section, question: v.question, answer: v.answer, aliases: v.aliases.split('\n').map(t => t.trim()).filter(Boolean), approved: v.approved, ...(v.approved ? { unsure: false } : {}) };
+    throwIf(x ? await sb.from('contract_qa').update(row).eq('id', x.id) : await sb.from('contract_qa').insert({ ...row, qa_set: 'lsa_nil_v1', sort: (QA.reduce((n, y) => Math.max(n, y.sort || 0), 0) + 10) }));
+    await refresh(v.approved ? 'Saved and approved' : 'Saved as a draft');
+  }, 'Save', x ? delBtn('Delete', 'Delete this question?', 'Audible will stop using it.', 'Yes, delete it', async () => { throwIf(await sb.from('contract_qa').delete().eq('id', x.id)); await refresh('Deleted'); }) : null);
 }
 
-function recruitingHatTable(a) {
- const schools = [...a.schools].sort((x, y) => x.n.localeCompare(y.n));
- if (!schools.length) return empty('No schools tracked yet. Add a school to build this recruiting comparison.');
- const hats = schools.map(r => {
-   const school = SCHOOLS.find(x => x.id === r.sid);
-   const name = school?.name || r.n || 'Unknown school';
-   const initials = name.split(/\s+/).filter(Boolean).slice(0, 3).map(x => x[0]).join('').toUpperCase();
-   const primary = isHex(school?.color_primary) ? school.color_primary : '#243b67';
-   const secondary = isHex(school?.color_secondary) ? school.color_secondary : '#ffffff';
-   return `<button type="button" class="offer-hat${selectedRecruitingSchool === r.id ? ' selected' : ''}" data-recruiting-hat="${r.id}" aria-pressed="${selectedRecruitingSchool === r.id}" aria-label="View ${esc(name)} recruiting details">
-     <span class="hat-art" style="--hat-color:${primary};--hat-trim:${secondary}"><span class="hat-crown"></span><span class="hat-mark">${school?.logo_url ? `<img src="${esc(school.logo_url)}" alt="" loading="lazy">` : esc(initials)}</span><span class="hat-brim"></span></span>
-     <span class="hat-school">${esc(name)}</span>
+const P4 = ['SEC', 'Big Ten', 'Big 12', 'ACC'], G6 = ['American Athletic', 'American', 'Conference USA', 'Mid America', 'Mid-American', 'MAC', 'Mountain West', 'Sun Belt', 'Pac-12'];
+const powerOf = sc => { if (!sc) return null; const d = sc.division || ''; return P4.includes(sc.conference) ? 'Power Four' : G6.includes(sc.conference) ? 'Group of Six' : /fcs/i.test(d) ? 'FCS' : /fbs/i.test(d) ? 'FBS' : /iii/i.test(d) ? 'Division III' : /ii$/i.test(d) ? 'Division II' : (d || null); };
+const OFFER_STAGES = ['offer', 'committed', 'signed'];
+const fmtDay = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : null;
+function offerItems(a) {
+  const offers = PORTAL_OFFERS.filter(o => o.athlete_id === a.id);
+  const items = offers.map(o => {
+    const sc = SCHOOLS.find(x => x.id === o.school_id), rec = a.schools.find(r => r.sid === o.school_id);
+    return { key: 'o:' + o.id, offer: o, rec, sc, name: sc?.name || 'Unknown school', power: o.competition_level || powerOf(sc), value: o.nil_value_cents, length: o.offer_length || null,
+      status: o.offer_status || 'Active', date: fmtDay(o.offer_date), scholarship: o.scholarship_status, role: o.expected_role, coach: o.coach_name || rec?.coach || '', notes: o.notes || '',
+      committed: o.offer_status === 'Accepted' || ['committed', 'signed'].includes(rec?.s) };
+  });
+  a.schools.filter(r => (OFFER_STAGES.includes(r.s) || r.offerDate != null) && !offers.some(o => o.school_id === r.sid)).forEach(r => {
+    const sc = SCHOOLS.find(x => x.id === r.sid);
+    items.push({ key: 'r:' + r.id, rec: r, sc, name: sc?.name || r.n || 'Unknown school', power: powerOf(sc), value: null, length: null, status: RSTAGE[r.s] || 'Offer',
+      date: r.offerDate != null ? rel(r.offerDate) : null, coach: r.coach || '', notes: r.notes || '', committed: ['committed', 'signed'].includes(r.s) });
+  });
+  return items.sort((x, y) => (y.committed - x.committed) || ((y.value || 0) - (x.value || 0)) || x.name.localeCompare(y.name));
+}
+function offerHats(a) {
+  const items = offerItems(a), m = canMoney();
+  if (!items.length) return empty('No offers yet. Add a school\'s offer and it shows here as a hat.');
+  const val = it => !m ? 'Restricted' : it.value != null ? money(it.value / 100) : 'Not disclosed';
+  const hats = items.map(it => {
+    const sc = it.sc, initials = it.name.split(/\s+/).filter(Boolean).slice(0, 3).map(x => x[0]).join('').toUpperCase();
+    const primary = isHex(sc?.color_primary) ? sc.color_primary : '#1a1f2b', secondary = isHex(sc?.color_secondary) ? sc.color_secondary : '#ffffff';
+    const tip = [['Power level', it.power || 'Not recorded'], ['Value', val(it)], ['Length', it.length || 'Not recorded'], ['Status', it.status]];
+    return `<button type="button" class="offer-hat${selectedPortalOffer === it.key ? ' selected' : ''}${it.committed ? ' committed' : ''}" data-offer-hat="${esc(it.key)}" aria-pressed="${selectedPortalOffer === it.key}" aria-label="${esc(it.name)} offer details">
+     <span class="hat-art" style="--hat-color:${primary};--hat-trim:${secondary}"><span class="hat-crown"></span><span class="hat-mark">${sc?.logo_url ? `<img src="${esc(sc.logo_url)}" alt="" loading="lazy">` : esc(initials)}</span><span class="hat-brim"></span></span>
+     <span class="hat-school">${esc(it.name)}</span>${it.committed ? '<span class="hat-flag">committed</span>' : ''}
+     <span class="hat-tip" aria-hidden="true">${tip.map(([k, v]) => `<span><i>${k}</i>${esc(v)}</span>`).join('')}</span>
    </button>`;
- }).join('');
- const selected = schools.find(r => r.id === selectedRecruitingSchool);
- const school = selected && SCHOOLS.find(x => x.id === selected.sid);
- const detail = selected ? `<div class="offer-hat-detail">
-   <div><span class="mono">School level</span><b>${school?.kind === 'high_school' ? 'High school' : school?.kind === 'college' ? 'College' : 'Not recorded'}</b></div>
-   <div><span class="mono">Conference</span><b>${esc(school?.conference || 'Not recorded')}</b></div>
-   <div><span class="mono">Division</span><b>${esc(school?.division || 'Not recorded')}</b></div>
-   <div><span class="mono">Recruiting stage</span><b>${esc(RSTAGE[selected.s] || cap(selected.s || 'Not set'))}</b></div>
-   <div><span class="mono">Offer date</span><b>${selected.offerDate != null ? esc(rel(selected.offerDate)) : 'Not recorded'}</b></div>
-   <div><span class="mono">Visit date</span><b>${selected.d != null ? esc(rel(selected.d)) : 'Not recorded'}</b></div>
-   <div><span class="mono">Fit score</span><b>${selected.fit != null ? esc(String(selected.fit)) : 'Not recorded'}</b></div>
-   ${selected.coach ? `<div><span class="mono">Coach</span><b>${esc(selected.coach)}</b></div>` : ''}
-   ${selected.notes ? `<p>${esc(selected.notes)}</p>` : ''}
- </div>` : '<p class="hint">Select a school hat to view its recruiting details.</p>';
- return `<div class="offer-hats">${hats}</div>${detail}`;
+  }).join('');
+  const it = items.find(x => x.key === selectedPortalOffer);
+  const cell = (k, v) => `<div><span class="mono">${k}</span><b>${esc(v)}</b></div>`;
+  const detail = it ? `<div class="offer-hat-detail"><h4>${esc(it.name)}</h4>
+   ${cell('Power level', it.power || 'Not recorded')}${cell('Conference', it.sc?.conference || 'Not recorded')}${cell('Value', val(it))}${cell('Length', it.length || 'Not recorded')}
+   ${cell('Status', it.status)}${cell('Offer date', it.date || 'Not recorded')}${it.offer ? cell('Scholarship', it.scholarship || 'Unknown') + cell('Expected role', it.role || 'Undetermined') : ''}
+   ${it.rec?.d != null ? cell('Visit', rel(it.rec.d)) : ''}${it.coach ? cell('Coach', it.coach) : ''}
+   ${it.notes ? `<p>${esc(it.notes)}</p>` : ''}
+   <div class="offer-hat-actions">${it.offer ? edBtn('data-eoffer', it.offer.id, 'Edit offer') + ` <button class="link" type="button" data-offer-follow="${it.offer.id}">Create follow-up task</button>` : `<button class="link" type="button" data-offer-add="${it.rec.sid}">Add value, length and details</button>`}</div>
+ </div>` : '<p class="hint">Tap a hat to see that offer. On a computer you can also hover.</p>';
+  return `<div class="offer-hats">${hats}</div>${detail}`;
 }
 
-function portalOfferForm(a, offer) {
- const r=offer||{};
+function portalOfferForm(a, offer, pre) {
+ const r=offer||pre||{};
  openForm((offer?'Edit offer · ':'Add offer · ')+fullName(a),[
  {id:'school',label:'School',req:true,value:SCHOOLS.find(s=>s.id===r.school_id)?.name||'',list:SCHOOLS.filter(s=>s.kind==='college').map(s=>s.name)},
- {id:'level',label:'Competition level',type:'select',value:r.competition_level||'FBS',options:['Power Four','Group of Six','FBS','FCS','Division II','Division III','NAIA','JUCO','Other'].map(x=>[x,x])},
+ {id:'level',label:'Power level',type:'select',value:r.competition_level||'',options:[['','Auto (from the school\'s conference)'],...['Power Four','Group of Six','FBS','FCS','Division II','Division III','NAIA','JUCO','Other'].map(x=>[x,x])]},
+ {id:'length',label:'Offer length',value:r.offer_length||'',list:['1 year','2 years','3 years','4 years','Through eligibility']},
  ...(canMoney()?[{id:'nil',label:'NIL offer value ($)',type:'number',value:r.nil_value_cents!=null?r.nil_value_cents/100:''}]:[]),
  {id:'role',label:'Expected playing role',type:'select',value:r.expected_role||'Undetermined',options:['Starter','Immediate rotation','Rotation','Backup','Developmental','Redshirt','Undetermined'].map(x=>[x,x])},
  {id:'scholarship',label:'Scholarship',type:'select',value:r.scholarship_status||'Unknown',options:['Full scholarship','Partial scholarship','Walk-on','Preferred walk-on','Unknown'].map(x=>[x,x])},
  {id:'status',label:'Offer status',type:'select',value:r.offer_status||'Active',options:['Active','Verbal','Visit scheduled','Negotiating','Accepted','Declined','Withdrawn'].map(x=>[x,x])},
  {id:'date',label:'Offer date',type:'date',value:r.offer_date||''},{id:'coach',label:'Coach / recruiting contact',value:r.coach_name||''},{id:'contact',label:'Coach contact details',value:r.coach_contact||''},{id:'notes',label:'Notes',type:'textarea',value:r.notes||''}
- ],async v=>{const sid=await schoolId(v.school,'college');const row={athlete_id:a.id,school_id:sid,competition_level:v.level,expected_role:v.role,scholarship_status:v.scholarship,offer_status:v.status,offer_date:v.date||null,coach_name:v.coach||null,coach_contact:v.contact||null,notes:v.notes||null,created_by:me.id};
+ ],async v=>{const sid=await schoolId(v.school,'college');const row={athlete_id:a.id,school_id:sid,competition_level:v.level||powerOf(SCHOOLS.find(x=>x.id===sid))||null,offer_length:v.length||null,expected_role:v.role,scholarship_status:v.scholarship,offer_status:v.status,offer_date:v.date||null,coach_name:v.coach||null,coach_contact:v.contact||null,notes:v.notes||null};if(!offer)row.created_by=me.id;
  const saved=throwIf(offer?await sb.from('portal_offers').update(row).eq('id',offer.id).select('id').single():await sb.from('portal_offers').upsert(row,{onConflict:'athlete_id,school_id'}).select('id').single());
  if(canMoney() && v.nil!=='') throwIf(await sb.from('portal_offer_financials').upsert({offer_id:saved.id,nil_value_cents:Math.round(Number(v.nil)*100),updated_at:new Date().toISOString()},{onConflict:'offer_id'}));
  else if(canMoney()) throwIf(await sb.from('portal_offer_financials').upsert({offer_id:saved.id,nil_value_cents:null,updated_at:new Date().toISOString()},{onConflict:'offer_id'}));
- throwIf(await sb.from('updates').insert({athlete_id:a.id,author_id:me.id,source:'manual',category:'recruiting',body:(offer?'Updated':'Added')+' transfer offer: '+v.school+' · '+v.status+'.'}));
+ throwIf(await sb.from('updates').insert({athlete_id:a.id,author_id:me.id,source:'manual',category:'recruiting',body:(offer?'Updated':'Added')+(a.lvl==='hs'?' offer: ':' transfer offer: ')+v.school+' · '+v.status+'.'}));
  await refresh(offer?'Offer updated':'Offer saved');},'Save',offer&&isAdmin()?delBtn('Delete offer','Delete this offer?','This school offer will be removed from the athlete\'s transfer comparison.','Yes, delete offer',async()=>{throwIf(await sb.from('portal_offers').delete().eq('id',offer.id));await refresh('Offer deleted');}):null);
 }
 
@@ -1005,9 +1029,9 @@ async function vAthlete(a) {
   const tabs = [['overview', 'Overview'], ['stats', 'Stats & grades'], ['fit', 'Recruiting & fit'], ['social', 'Social & content'], ['contracts', 'Contract vault'], ['contact', 'Contact history']];
   let body = '';
   if (ptab === 'fit') body = `<div class="dash">
-      ${a.lvl === 'college' ? panel('Transfer portal offers', `<button class="btn sm go" type="button" data-act="add-portal-offer">Add offer</button>`, portalOfferTable(a, offers), 's12') : ''}
+      ${a.lvl !== 'pro' ? panel(a.lvl === 'hs' ? 'Offers' : 'Transfer portal offers', `<button class="btn sm go" type="button" data-act="add-portal-offer">Add offer</button>`, offerHats(a), 's12') : ''}
       ${panel('Recommended schools', '<span class="mono">staff intel + schools in play</span>', matchList(a), 's7')}
-      ${panel(a.lvl === 'hs' ? 'Offers & visits' : 'Schools in play', '<button class="btn sm" type="button" data-act="add-school">Add school</button>', a.lvl === 'hs' ? recruitingHatTable(a) : schoolTable(a), 's5')}
+      ${panel(a.lvl === 'hs' ? 'Offers & visits' : 'Schools in play', '<button class="btn sm" type="button" data-act="add-school">Add school</button>', schoolTable(a), 's5')}
       ${pfPanel(a)}</div>`;
   else if (ptab === 'social') body = socialBlock(a) + `<div class="dash mt">
       ${panel('Feed', '<button class="btn sm" type="button" data-act="add-post-log">Log post</button>', feed(a), 's5')}
@@ -1141,8 +1165,8 @@ function closeAudible() { $('audible').classList.remove('open'); document.body.c
 function openAudible(prefill) { $('audible').classList.add('open'); document.body.classList.add('audopen'); drawChat(); const i = $('chatin'); i.value = prefill || ''; i.focus(); }
 
 /* ---------------- shell + router ---------------- */
-const NAV = [['Overview', [['desk', 'Desk'], ['calendar', 'Calendar'], ['tasks', 'Tasks']]], ['Athletes', [['portal', 'Transfer portal'], ['athletes', 'Roster'], ['recruiting', 'Recruiting'], ['prospects', 'Prospects']]], ['Business', [['deals', 'Deals'], ['contracts', 'Contract vault'], ['content', 'Content']]], ['Admin', [['team', 'Team']]]];
-const navOk = k => k !== 'contracts' || canMoney();
+const NAV = [['Overview', [['desk', 'Desk'], ['calendar', 'Calendar'], ['tasks', 'Tasks']]], ['Athletes', [['portal', 'Transfer portal'], ['athletes', 'Roster'], ['recruiting', 'Recruiting'], ['prospects', 'Prospects']]], ['Business', [['deals', 'Deals'], ['contracts', 'Contract vault'], ['answers', 'Contract answers'], ['content', 'Content']]], ['Admin', [['team', 'Team']]]];
+const navOk = k => (k !== 'contracts' || canMoney()) && (k !== 'answers' || isAdmin());
 const ROUTES = NAV.flatMap(g => g[1].map(x => x[0]));
 const BOT = (sz = 24, cls = '') => `<svg class="bot ${cls}" width="${sz}" height="${sz}" viewBox="0 0 48 48" aria-hidden="true"><line x1="24" y1="5" x2="24" y2="12" stroke="#c8ff3d" stroke-width="2.4" stroke-linecap="round"/><circle cx="24" cy="4.5" r="3" fill="#c8ff3d"/><path d="M4 27C8 13.5 40 13.5 44 27C40 40.5 8 40.5 4 27Z" fill="#c8ff3d"/><path d="M17.5 18.6H30.5M20 16.8V20.4M23 16.6V20.6M26 16.6V20.6M29 16.8V20.4" stroke="#0b0b0c" stroke-width="1.8" stroke-linecap="round"/><rect x="12" y="23" width="24" height="9" rx="4.5" fill="#0b0b0c"/><circle class="eye" cx="18.5" cy="27.5" r="2.3" fill="#c8ff3d"/><circle class="eye" cx="29.5" cy="27.5" r="2.3" fill="#c8ff3d"/><path d="M21 35.2H27" stroke="#0b0b0c" stroke-width="1.8" stroke-linecap="round"/></svg>`;
 const audBtn = (q, label = 'Ask Audible') => `<button class="btn audbtn" type="button" data-askd="${esc(q)}">${BOT(18)}${esc(label)}</button>`;
@@ -1234,7 +1258,7 @@ async function render() {
   $('nav').innerHTML = NAV.map(([g, items]) => `<div class="ng"><span class="mono">${g.toLowerCase()}</span>${items.filter(([k]) => navOk(k)).map(([k, t]) => `<a href="#${k}" class="${k === route ? 'on' : ''}">${t}${badge[k] ? `<i>${badge[k]}</i>` : ''}</a>`).join('')}${g === 'Athletes' ? `<a href="${PF_URL}" class="ext">ProgramFit<i>↗</i></a>` : ''}${g === 'Business' ? `<a href="${STUDIO_URL}" class="ext">Legacy Studio<i>↗</i></a>` : ''}</div>`).join('');
   renderTabs(route, badge);
   const seq = ++renderSeq;
-  const html = a ? await vAthlete(a) : h === 'headshots' ? vHeadshots() : ({ desk: vDesk, portal: vPortal, athletes: vAthletes, recruiting: vRecruiting, prospects: vProspects, deals: vDeals, contracts: vContracts, content: vContent, tasks: vTasks, calendar: vCalendar, team: vTeam })[route]();
+  const html = a ? await vAthlete(a) : h === 'headshots' ? vHeadshots() : ({ desk: vDesk, portal: vPortal, athletes: vAthletes, recruiting: vRecruiting, prospects: vProspects, deals: vDeals, contracts: vContracts, answers: vAnswers, content: vContent, tasks: vTasks, calendar: vCalendar, team: vTeam })[route]();
   if (seq === renderSeq) { $('view').innerHTML = html; loadThumbs(); loadAvatars(); if (h === 'headshots' && HSGO) { const g = byId(HSGO); HSGO = null; if (g) findHeadshot(g).then(() => paintHS(g)); } }
 }
 const current = () => { const h = location.hash.slice(1); return h.startsWith('a-') ? byId(h.slice(2)) : null; };
@@ -1421,6 +1445,7 @@ function portalRemove(id) {
 }
 /* ---------------- actions ---------------- */
 const ACTIONS = {
+  'qa-add': () => qaForm(null),
   'add-portal-offer': () => { const a = current(); if (a) portalOfferForm(a); },
   'ap-invite': () => { const a = current(); if (a) inviteForm(a); },
   'ap-upload': () => { const a = current(); if (a) portalUpload(a); },
@@ -1529,17 +1554,19 @@ function athleteForm(a) {
     const row = { first_name: v.first, last_name: v.last, level: v.level, position: v.pos || null, current_school_id: await schoolId(v.school, kind),
       eligibility_left: intOrNull(v.elig), grad_year: intOrNull(v.grad), jersey_number: v.num || null, hometown: v.home || null,
       height_inches: intOrNull(v.height), weight_lbs: intOrNull(v.weight), contact_every_days: intOrNull(v.every) || 14, is_minor: v.minor, roster_status: v.rstat || null, nicknames: v.nicks ? [...new Set(v.nicks.split(',').map(x => x.trim()).filter(Boolean))] : [] };
+    let fin = null;
     if (canMoney()) {
-      row.projection_college_annual_earnings = moneyOrNull(v.projectionCollegeAnnualEarnings);
-      row.college_annual_earnings = moneyOrNull(v.collegeAnnualEarnings);
-      for (const [label, amount] of [['Projection college annual earnings', row.projection_college_annual_earnings], ['College annual earnings', row.college_annual_earnings]]) {
+      fin = { projection_college_annual_earnings: moneyOrNull(v.projectionCollegeAnnualEarnings), college_annual_earnings: moneyOrNull(v.collegeAnnualEarnings) };
+      for (const [label, amount] of [['Projection college annual earnings', fin.projection_college_annual_earnings], ['College annual earnings', fin.college_annual_earnings]]) {
         if (amount != null && (!Number.isFinite(amount) || amount < 0)) throw new Error(label + ' must be a non-negative number.');
       }
     }
-    if (a) { throwIf(await sb.from('athletes').update(row).eq('id', a.id)); await refresh('Saved'); return; }
+    const saveFin = async id => { if (fin) throwIf(await sb.from('athlete_financials').upsert({ athlete_id: id, ...fin, updated_at: new Date().toISOString() }, { onConflict: 'athlete_id' })); };
+    if (a) { throwIf(await sb.from('athletes').update(row).eq('id', a.id)); await saveFin(a.id); await refresh('Saved'); return; }
     const initialBook = defaultBook() || null;
     const made = throwIf(await sb.from('athletes').insert({ ...row, book_id: initialBook, last_contacted_at: new Date().toISOString() }).select('id').single());
     if (initialBook) throwIf(await sb.from('athlete_book_memberships').insert({ athlete_id: made.id, book_id: initialBook }));
+    await saveFin(made.id);
     if (v.level === 'college') throwIf(await sb.from('portal_entries').insert({ athlete_id: made.id, from_school_id: row.current_school_id, stage: 'considering' }));
     await refresh(v.first + ' added');
     location.hash = 'a-' + made.id;
@@ -1924,7 +1951,7 @@ function bindView(view) {
     if ((el = g('[data-bmdel]'))) { run(sb.from('book_members').delete().eq('book_id', el.dataset.bid).eq('user_id', el.dataset.bmdel), pname(el.dataset.bmdel) + ' taken off ' + bookName(el.dataset.bid)); return; }
     if ((el = g('[data-athletebookdel]'))) { const bid = el.dataset.athletebookdel, aid = el.dataset.abid, listName = bookName(bid); if (!confirm('Remove ' + fullName(byId(aid)) + ' from ' + listName + '? This will not delete the athlete or remove them from any other list.')) return; run(sb.from('athlete_book_memberships').update({ removed_at: new Date().toISOString() }).eq('athlete_id', aid).eq('book_id', bid).is('removed_at', null), 'Removed from ' + listName); return; }
     if ((el = g('[data-offer-hat]'))) { selectedPortalOffer = selectedPortalOffer === el.dataset.offerHat ? null : el.dataset.offerHat; render(); return; }
-    if ((el = g('[data-recruiting-hat]'))) { selectedRecruitingSchool = selectedRecruitingSchool === el.dataset.recruitingHat ? null : el.dataset.recruitingHat; render(); return; }
+    if ((el = g('[data-offer-add]'))) { const a = current(); if (a) portalOfferForm(a, null, { school_id: el.dataset.offerAdd }); return; }
     if ((el = g('[data-sharedel]'))) { run(sb.from('athlete_shares').delete().eq('athlete_id', el.dataset.said).eq('user_id', el.dataset.sharedel), 'Stopped sharing with ' + pname(el.dataset.sharedel)); return; }
     if ((el = g('[data-rmove]'))) { moveRoster(el.dataset.rmove, +el.dataset.dir); return; }
     if (g('.rowctl')) return;
@@ -1941,6 +1968,10 @@ function bindView(view) {
     if ((el = g('[data-kupload]'))) { uploadContract(el.dataset.kupload); return; }
     if ((el = g('[data-signed-upload]'))) { uploadSignedContract(el.dataset.signedUpload); return; }
     if ((el = g('[data-vf]'))) { vaultF = el.dataset.vf; render(); return; }
+    if ((el = g('[data-qaf]'))) { qaF = el.dataset.qaf; render(); return; }
+    if ((el = g('[data-qaok]'))) { el.disabled = true; run(sb.from('contract_qa').update({ approved: true }).eq('id', el.dataset.qaok), 'Approved. Audible can use this answer now.'); return; }
+    if ((el = g('[data-qaun]'))) { el.disabled = true; run(sb.from('contract_qa').update({ approved: false }).eq('id', el.dataset.qaun), 'Taken back. Audible won\'t use it.'); return; }
+    if ((el = g('[data-qaed]'))) { qaForm(QA.find(x => x.id === el.dataset.qaed)); return; }
     if ((el = g('[data-apshow]'))) { const k = PCON.find(x => x.id === el.dataset.apshow); if (k) { const next = !k.published; if (!next && ['pending','completed'].includes(k.signing_status)) { toast('This contract cannot be hidden after signing has started.'); return; } el.disabled = true; (async () => { try { throwIf(await sb.from('portal_contracts').update({ published: next }).eq('id', k.id)); throwIf(await sb.from('contracts').update({ status: next ? 'sent' : 'draft', esign_provider: next ? 'DocuSeal Basic (manual)' : null }).eq('portal_contract_id', k.id)); await refresh(next ? 'Published for athlete signing' : 'Hidden from the athlete'); } catch (e) { fail(e, 'Could not update athlete contract visibility'); } })(); } return; }
     if ((el = g('[data-aprm]'))) { portalRemove(el.dataset.aprm); return; }
     if ((el = g('[data-apq]'))) { const x = PQS.find(y => y.id === el.dataset.apq); if (x) { el.disabled = true; try { if (x.task_id) throwIf(await sb.from('tasks').update({ stage: 'done' }).eq('id', x.task_id)); await run(sb.from('contract_questions').update({ status: 'done', closed_at: new Date().toISOString(), closed_by: me.id }).eq('id', x.id), 'Marked answered'); } catch (er) { fail(er); } } return; }
