@@ -947,7 +947,7 @@ function offerHats(a) {
     const primary = isHex(sc?.color_primary) ? sc.color_primary : '#1a1f2b', secondary = isHex(sc?.color_secondary) ? sc.color_secondary : '#ffffff';
     const tip = [['Power level', it.power || 'Not recorded'], ['Value', val(it)], ['Length', it.length || 'Not recorded'], ['Status', it.status]];
     return `<button type="button" class="offer-hat${selectedPortalOffer === it.key ? ' selected' : ''}${it.committed ? ' committed' : ''}" data-offer-hat="${esc(it.key)}" aria-pressed="${selectedPortalOffer === it.key}" aria-label="${esc(it.name)} offer details">
-     <span class="hat-art" style="--hat-color:${primary};--hat-trim:${secondary}"><span class="hat-crown"></span><span class="hat-mark">${sc?.logo_url ? `<img src="${esc(sc.logo_url)}" alt="" loading="lazy">` : esc(initials)}</span><span class="hat-brim"></span></span>
+     <span class="hat-art" style="--hat-color:${primary};--hat-trim:${secondary}"><span class="hat-crown"></span><span class="hat-mark">${sc?.logo_url ? `<img src="${esc(sc.logo_url)}" alt="" loading="lazy" data-i="${esc(initials)}" onerror="this.replaceWith(this.dataset.i)">` : esc(initials)}</span><span class="hat-brim"></span></span>
      <span class="hat-school">${esc(it.name)}</span>${it.committed ? '<span class="hat-flag">committed</span>' : ''}
      <span class="hat-tip" aria-hidden="true">${tip.map(([k, v]) => `<span><i>${k}</i>${esc(v)}</span>`).join('')}</span>
    </button>`;
