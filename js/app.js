@@ -180,7 +180,7 @@ async function load() {
   TASKS = tasks.map(t => ({ raw: t, id: t.id, t: t.title, a: t.athlete_id, all: !!t.for_everyone, whoAll: [...(t.for_ids?.length ? t.for_ids : t.assigned_to ? [t.assigned_to] : []), ...(t.waiting_ids?.length ? t.waiting_ids : t.waiting_for ? [t.waiting_for] : []).map(w => 'w:' + w)], by: t.created_by, due: offset(t.due_date), pri: t.priority, done: t.stage === 'done' }));
   TASKS.forEach(t => t.who = t.whoAll[0] || null);
   UPDATES = updates.map(u => ({ raw: u, id: u.id, a: u.athlete_id, who: u.author_id, src: SRC[u.source] || u.source, text: u.body, at: u.created_at, cat: u.category, method: u.contact_method, h: Math.max(0, Math.floor((now - new Date(u.created_at)) / 36e5)) }));
-  KEYDATES = keydates.map(k => ({ raw: k, id: k.id, t: k.title, k: KMAP[k.kind] || 'other', kind: k.kind, d: offset(k.starts_on), end: offset(k.ends_on), a: k.athlete_id }));
+  KEYDATES = keydates.map(k => { const tk = TASKS.find(t => t.raw.key_date_id === k.id); return { raw: k, id: k.id, t: k.title, k: KMAP[k.kind] || 'other', kind: k.kind, d: offset(k.starts_on), end: offset(k.ends_on), a: k.athlete_id, linked: tk || null }; });
   if (canMoney()) A.forEach(a => a.deals.filter(d => (d.s === 'active' || d.s === 'signed') && d.end != null).forEach(d =>
     KEYDATES.push({ t: d.b + ' deal ends · ' + fullName(a), k: 'deal', kind: 'deal', d: d.end, a: a.id })));
   // birthdays this year and next (private details only)
@@ -815,7 +815,7 @@ function vCalendar() {
   const base = today(); base.setDate(1); base.setMonth(base.getMonth() + calMonth);
   const y = base.getFullYear(), m = base.getMonth(), first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate();
   if (!calSeenTask) { calTypes.add('task'); calSeenTask = true; }
-  const mine = TASKS.filter(t => !t.done && t.due != null).map(t => { const own = t.whoAll.includes(me.id); return { t: t.t, k: own ? 'task' : 'teamtask', kind: 'task', d: t.due, a: t.a, task: t.id }; });
+  const mine = TASKS.filter(t => !t.done && t.due != null && !t.raw.key_date_id).map(t => { const own = t.whoAll.includes(me.id); return { t: t.t, k: own ? 'task' : 'teamtask', kind: 'task', d: t.due, a: t.a, task: t.id }; });
   const ev = [...KEYDATES, ...mine].filter(k => k.d != null && calTypes.has(k.k));
   const cells = [];
   for (let i = 0; i < first; i++) cells.push('<div class="cd off"></div>');
@@ -829,7 +829,7 @@ function vCalendar() {
   <div class="chips">${types.map(t => `<button class="chip${calTypes.has(t) ? ' on' : ''}" data-ctype="${t}" type="button"><span class="dot" style="background:${KCOL[t]};margin-right:6px"></span>${KLABEL[t]}</button>`).join('')}</div>
   <div class="dash">
     ${panel(`${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][m]} <em>${y}</em>`, '<button class="btn sm" type="button" data-cal="-1">←</button><button class="btn sm" type="button" data-cal="0">Today</button><button class="btn sm" type="button" data-cal="1">→</button>', `<div class="cal"><div class="cw">${WK.map(w => `<span>${w.toLowerCase()}</span>`).join('')}</div><div class="cg">${cells.join('')}</div></div>`, 's8')}
-    ${panel('Coming up', '', up.map(k => `<div class="row"><span class="dot" style="background:${KCOL[k.k] || 'var(--grey)'}"></span><div><p>${k.task ? `<a href="javascript:void 0" data-etask="${k.task}">${esc(k.t)}</a>` : k.a ? `<a href="#a-${k.a}">${esc(k.t)}</a>` : esc(k.t)}</p><small>${esc(KLABEL[k.k] || k.k)} · ${fmt(k.d).toLowerCase()}</small></div><span class="due">${rel(k.d).toLowerCase()}${k.id ? edBtn('data-ekd', k.id, 'Edit date: ' + k.t) : ''}</span></div>`).join('') || empty('Nothing coming up.'), 's4')}
+    ${panel('Coming up', '', up.map(k => `<div class="row"><span class="dot" style="background:${KCOL[k.k] || 'var(--grey)'}"></span><div><p>${k.task ? `<a href="javascript:void 0" data-etask="${k.task}">${esc(k.t)}</a>` : k.a ? `<a href="#a-${k.a}">${esc(k.t)}</a>` : esc(k.t)}</p><small>${esc(KLABEL[k.k] || k.k)} · ${fmt(k.d).toLowerCase()}${k.linked ? ' · for ' + esc(k.linked.whoAll.map(w => w === me.id ? 'you' : pname(w)).join(', ')) + (k.linked.done ? ' · done' : '') : ''}</small></div><span class="due">${rel(k.d).toLowerCase()}${k.id ? edBtn('data-ekd', k.id, 'Edit: ' + k.t) : ''}</span></div>`).join('') || empty('Nothing coming up.'), 's4')}
   </div>
   ${!canPrivate() ? '<p class="mono mt">birthdays show for people who can see private details.</p>' : ''}`;
 }
@@ -1120,7 +1120,8 @@ async function ask(text) {
     const r = await sb.functions.invoke('audible', { body: { message: text.slice(0, 1500), history, current_athlete_id: current()?.id || null } });
     if (!r.error && r.data?.reply) { reply = r.data.reply; if (r.data.actions?.length) refresh(); }
     const td = !r.error && r.data?.task_drafts?.[0];
-    if (td) taskForm(td.athlete_id || null, null, { title: td.title, details: td.details || '', athlete: td.athlete_id || '', due: td.due_date || '', pri: td.priority || 'normal', who: td.who || [], source: 'assistant', msg: NEED_FOR });
+    if (td && td.event) eventForm(null, { title: td.title, notes: td.details || '', athlete: td.athlete_id || '', start: td.event.start, end: td.event.end || '', kind: td.event.kind || 'meeting', who: td.who || [], source: 'assistant', msg: NEED_FOR });
+    else if (td) taskForm(td.athlete_id || null, null, { title: td.title, details: td.details || '', athlete: td.athlete_id || '', due: td.due_date || '', pri: td.priority || 'normal', who: td.who || [], source: 'assistant', msg: NEED_FOR });
   } catch (e) { /* use the built-in answer */ }
   audBusy = false;
   CHAT.splice(CHAT.indexOf(wait), 1);
@@ -1471,15 +1472,7 @@ const ACTIONS = {
       await refresh('Private details saved');
     });
   },
-  'add-date': () => openForm('Add a key date', [
-    { id: 'title', label: 'What is it?', req: true, wide: true },
-    { id: 'kind', label: 'Type', type: 'select', value: 'other', options: [['portal_window', 'Portal window'], ['signing_day', 'Signing day'], ['dead_period', 'Dead period'], ['visit', 'Visit'], ['game', 'Game'], ['deadline', 'Deadline'], ['meeting', 'Meeting'], ['other', 'Other']] },
-    { id: 'athlete', label: 'Athlete', type: 'select', options: athleteOpts() },
-    { id: 'start', label: 'Date (or start)', type: 'date', req: true }, { id: 'end', label: 'End date (optional)', type: 'date' }
-  ], async v => {
-    throwIf(await sb.from('key_dates').insert({ title: v.title, kind: v.kind, starts_on: v.start, ends_on: v.end || null, athlete_id: v.athlete || null, applies_to: v.kind === 'portal_window' ? 'college' : null }));
-    await refresh('Date added');
-  }),
+  'add-date': () => eventForm(null),
   'new-list': () => openForm('New client list', [{ id: 'name', label: 'List name, like Chris Rogers', req: true, wide: true }], async v => { const b = throwIf(await sb.from('books').insert({ name: v.name.trim() }).select('id').single()); throwIf(await sb.from('book_members').insert({ book_id: b.id, user_id: me.id })); await refresh(v.name.trim() + ' list added'); }),
   'hs-saveall': async () => {
     const ready = A.filter(a => HS[a.id]?.st === 'ready'); if (!ready.length) { toast('Nothing found yet. Tap Find all missing first.'); return; }
@@ -1570,7 +1563,7 @@ function taskForm(athleteId, t, pre = {}) {
     if (t) { throwIf(await sb.from('tasks').update(row).eq('id', t.id)); await refresh('Task saved'); return; }
     throwIf(await sb.from('tasks').insert({ ...row, created_by: me.id, source: pre.source || 'manual' }));
     await refresh('Task added' + (v.who.length === 1 && v.who[0] === me.id ? '' : ' for ' + v.who.map(w => w === me.id ? 'you' : pname(w)).join(', ')));
-  }, 'Save', t && isAdmin() ? delBtn('Delete task', 'Delete this task?', '"' + r.title + '" comes off everyone\'s list for good.', 'Yes, delete this task', async () => {
+  }, 'Save', t && isAdmin() ? delBtn('Delete task', 'Delete this task?', '"' + r.title + '" comes off everyone\'s list' + (r.key_date_id ? ' and off the calendar' : '') + ' for good.', 'Yes, delete this task', async () => {
     throwIf(await sb.from('tasks').delete().eq('id', t.id)); await refresh('Task deleted');
   }) : null);
 }
@@ -1585,19 +1578,38 @@ function updateForm(u) {
     throwIf(await sb.from('updates').delete().eq('id', u.id)); await refresh('Note deleted');
   }) : null);
 }
-function dateForm(k) {
-  const r = k.raw || {};
-  openForm('Edit key date', [
-    { id: 'title', label: 'What is it?', req: true, wide: true, value: r.title },
-    { id: 'kind', label: 'Type', type: 'select', value: r.kind || 'other', options: [['portal_window', 'Portal window'], ['signing_day', 'Signing day'], ['dead_period', 'Dead period'], ['visit', 'Visit'], ['game', 'Game'], ['deadline', 'Deadline'], ['meeting', 'Meeting'], ['other', 'Other']] },
-    { id: 'athlete', label: 'Athlete', type: 'select', value: r.athlete_id || '', options: athleteOpts() },
-    { id: 'start', label: 'Date (or start)', type: 'date', req: true, value: r.starts_on }, { id: 'end', label: 'End date (optional)', type: 'date', value: r.ends_on }
+// Calendar items and tasks are one item (Avy, Dec 31): a new date makes a task for the people picked,
+// and the task's title and date stay in step with the calendar both ways. Team-wide windows can skip the For.
+const TEAM_WIDE = ['portal_window', 'dead_period', 'quiet_period', 'signing_day'];
+const KD_KINDS = [['meeting', 'Meeting'], ['visit', 'Visit'], ['game', 'Game'], ['deadline', 'Deadline'], ['other', 'Other'], ['portal_window', 'Portal window (team-wide)'], ['signing_day', 'Signing day (team-wide)'], ['dead_period', 'Dead period (team-wide)'], ['quiet_period', 'Quiet period (team-wide)']];
+function eventForm(k, pre = {}) {
+  const r = k?.raw || {}, task = k ? TASKS.find(t => t.raw.key_date_id === k.id) : null;
+  const cur = task ? task.whoAll : [].concat(pre.who || []).filter(Boolean);
+  openForm(k ? 'Edit calendar item' : 'Add to the calendar', [
+    ...(pre.msg ? [{ id: 'msg', type: 'note', warn: true, value: pre.msg }] : []),
+    { id: 'title', label: 'What is it?', req: true, wide: true, value: k ? r.title : pre.title },
+    { id: 'who', label: 'For (pick everyone it\'s for; it goes on their task list too)', type: 'checks', value: cur, options: forOpts(cur) },
+    { id: 'kind', label: 'Type', type: 'select', value: r.kind || pre.kind || 'meeting', options: KD_KINDS },
+    { id: 'athlete', label: 'Athlete', type: 'select', value: k ? r.athlete_id || '' : pre.athlete || '', options: athleteOpts() },
+    { id: 'start', label: 'Date (or start)', type: 'date', req: true, value: k ? r.starts_on : pre.start || '' }, { id: 'end', label: 'End date (optional)', type: 'date', value: k ? r.ends_on : pre.end || '' },
+    { id: 'notes', label: 'Notes', type: 'textarea', value: k ? r.notes : pre.notes }
   ], async v => {
-    throwIf(await sb.from('key_dates').update({ title: v.title, kind: v.kind, starts_on: v.start, ends_on: v.end || null, athlete_id: v.athlete || null, applies_to: v.kind === 'portal_window' ? 'college' : null }).eq('id', k.id));
+    const who = v.who || [];
+    if (!who.length && !TEAM_WIDE.includes(v.kind)) throw new Error(NEED_FOR);
+    const f = forCols(who);
+    if (!k) {
+      throwIf(await sb.rpc('add_event_with_task', { p_title: v.title, p_kind: v.kind, p_start: v.start, p_end: v.end || null, p_athlete: v.athlete || null, p_notes: v.notes || null, p_for: f.for_ids, p_waiting: f.waiting_ids, p_source: pre.source || 'manual' }));
+      await refresh(who.length ? 'Added to the calendar and to ' + (who.length === 1 && who[0] === me.id ? 'your' : who.map(w => w === me.id ? 'your' : pname(w) + '\'s').join(', ')) + ' tasks' : 'Added to the calendar');
+      return;
+    }
+    throwIf(await sb.from('key_dates').update({ title: v.title, kind: v.kind, starts_on: v.start, ends_on: v.end || null, athlete_id: v.athlete || null, notes: v.notes || null, applies_to: v.kind === 'portal_window' ? 'college' : null }).eq('id', k.id));
     if (r.recruiting_id) throwIf(await sb.from('recruiting').update({ visit_date: v.start }).eq('id', r.recruiting_id));
-    await refresh('Date saved');
-  }, 'Save', isAdmin() ? delBtn('Delete date', 'Delete this date?', '"' + r.title + '" comes off the calendar for good.', 'Yes, delete this date', async () => {
-    if (r.recruiting_id) throwIf(await sb.from('recruiting').update({ visit_date: null }).eq('id', r.recruiting_id)); throwIf(await sb.from('key_dates').delete().eq('id', k.id)); await refresh('Date deleted');
+    if (task && who.length) throwIf(await sb.from('tasks').update(f).eq('id', task.id));
+    else if (!task && who.length) throwIf(await sb.from('tasks').insert({ title: v.title, details: v.notes || null, athlete_id: v.athlete || null, due_date: v.start, key_date_id: k.id, created_by: me.id, source: 'manual', ...f }));
+    else if (task && !who.length) throw new Error(NEED_FOR);
+    await refresh('Saved');
+  }, 'Save', k && isAdmin() ? delBtn('Delete', 'Delete this calendar item?', '"' + r.title + '" comes off the calendar' + (task ? ' and off everyone\'s task list' : '') + ' for good.', 'Yes, delete it', async () => {
+    if (r.recruiting_id) throwIf(await sb.from('recruiting').update({ visit_date: null }).eq('id', r.recruiting_id)); throwIf(await sb.from('key_dates').delete().eq('id', k.id)); await refresh('Deleted');
   }) : null);
 }
 function dealForm(athleteId, d) {
@@ -1909,7 +1921,7 @@ function bindView(view) {
     if ((el = g('[data-edeal]'))) { const d = A.flatMap(a => a.deals).find(x => x.id === el.dataset.edeal); if (d) dealForm(d.raw.athlete_id, d); return; }
     if ((el = g('[data-eoffer]'))) { const o = PORTAL_OFFERS.find(x => x.id === el.dataset.eoffer); const a = byId(o?.athlete_id); if (a && o) portalOfferForm(a, o); return; }
     if ((el = g('[data-offer-follow]'))) { const o = PORTAL_OFFERS.find(x => x.id === el.dataset.offerFollow), a = byId(o?.athlete_id), school = SCHOOLS.find(s => s.id === o?.school_id); if (a && o) taskForm(a.id, null, { title: 'Follow up with ' + (school?.name || 'school') + ' about transfer offer', athlete: a.id, due: iso(D(3)) }); return; }
-    if ((el = g('[data-ekd]'))) { const k = KEYDATES.find(x => x.id === el.dataset.ekd); if (k) dateForm(k); return; }
+    if ((el = g('[data-ekd]'))) { const k = KEYDATES.find(x => x.id === el.dataset.ekd); if (k) eventForm(k); return; }
     if ((el = g('[data-lvl]'))) { hlevel = el.dataset.lvl; render(); return; }
     if ((el = g('[data-tf]'))) { tfilter = el.dataset.tf; render(); return; }
     if ((el = g('[data-tab]'))) { ptab = el.dataset.tab; render(); return; }
