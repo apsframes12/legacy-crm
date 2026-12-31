@@ -22,3 +22,4 @@
 .signform .alt a{color:#8fb3ff}
 .done{color:#f2f2f2;text-align:center;padding:60px 20px}.done h2{font-size:32px;margin-bottom:10px;font-weight:500}.done p{color:#a9adb5}
 @media (max-width:560px){.signform .grid{grid-template-columns:1fr}}
+.signform[hidden],.signcta[hidden]{display:none}
