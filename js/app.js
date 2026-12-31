@@ -247,11 +247,12 @@ function alerts() {
   const deciding = A.filter(a => a.lvl === 'college' && a.portal?.stage === 'considering');
   if (win && win.d > 0 && deciding.length) out.push({ c: 'var(--red)', p: 'The portal window opens in ' + win.d + ' days and ' + deciding.length + ' still ' + (deciding.length > 1 ? 'aren\'t' : 'isn\'t') + ' decided: ' + deciding.map(a => a.first).join(', ') + '.', s: 'Decide on entry before ' + fmt(win.d), go: '#portal' });
   TASKS.filter(t => !t.done && t.due != null && t.due < 0 && t.whoAll.includes(me.id)).forEach(t =>
-    out.push({ c: 'var(--red)', p: 'Overdue: ' + t.t, s: 'Was due ' + fmt(t.due), go: '#tasks' }));
+    out.push({ c: 'var(--red)', p: 'Overdue: ' + t.t, s: 'Was due ' + fmt(t.due), go: '#tasks', snooze: t.raw?.key_date_id ? null : t.id }));
   ALERTS.filter(x => x.kind !== 'task_overdue').forEach(x => {
     const m = /^\/athletes\/([0-9a-f-]{36})/.exec(x.link_path || '');
     const go = m ? '#a-' + m[1] : x.link_path === '/tasks' ? '#tasks' : x.link_path === '/calendar' ? '#calendar' : '#desk';
-    out.push({ id: x.id, c: SEVC[x.severity] || 'var(--blue)', p: x.message, s: x.user_id ? 'For you' : 'Team', go });
+    const tid = x.kind === 'task_due_today' && /^task_due:([0-9a-f-]{36})/.exec(x.dedupe_key || '')?.[1], tk = tid && TASKS.find(t => t.id === tid && !t.done && !t.raw?.key_date_id);
+    out.push({ id: x.id, c: SEVC[x.severity] || 'var(--blue)', p: x.message, s: x.user_id ? 'For you' : 'Team', go, snooze: tk ? tid : null });
   });
   return out;
 }
@@ -405,7 +406,7 @@ function taskRow(t, showA = true) {
     <div><p>${esc(t.t)}</p><small>${t.all ? '<span style="color:var(--lime)">everyone</span> · ' : ''}for ${esc(t.whoAll.map(w => (w === me.id ? 'you' : pname(w)) + (waitOf(w) ? ' (not on arm yet)' : '')).join(', ').toLowerCase() || 'nobody')}${t.by && !t.whoAll.includes(t.by) ? ' · from ' + esc((t.by === me.id ? 'you' : pname(t.by)).toLowerCase()) : ''}${showA && a ? ' · ' + esc(fullName(a).toLowerCase()) : ''}${t.pri === 'high' || t.pri === 'urgent' ? ' · <span style="color:var(--red)">' + t.pri + '</span>' : ''}</small></div>
     <span class="due${late ? ' late' : ''}">${t.done ? 'done' : rel(t.due).toLowerCase()}<button class="ed" type="button" data-etask="${t.id}" aria-label="Edit task: ${esc(t.t)}" title="Edit">${PEN}</button></span></div>`;
 }
-const alertRow = x => `<div class="row"><span class="dot" style="background:${x.c}"></span><div><p><a href="${x.go}">${esc(x.p)}</a></p><small>${esc(x.s)}</small></div>${x.id ? `<button class="x" type="button" data-dismiss="${x.id}" aria-label="Dismiss">×</button>` : '<span></span>'}</div>`;
+const alertRow = x => `<div class="row"><span class="dot" style="background:${x.c}"></span><div><p><a href="${x.go}">${esc(x.p)}</a></p><small>${esc(x.s)}</small>${x.snooze ? snoozeBtns(x.snooze) : ''}</div>${x.id ? `<button class="x" type="button" data-dismiss="${x.id}" aria-label="Dismiss">×</button>` : '<span></span>'}</div>`;
 const lockIcon = () => '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 const CATC = { portal: 'var(--lime)', recruiting: 'var(--amber)', deal: 'var(--ink)', contact: 'var(--blue)', media: 'var(--coral)' };
 const stamp = at => { const d = new Date(at), t = today(), t2 = D(1); return d >= t && d < t2 ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : MON[d.getMonth()].toLowerCase() + ' ' + d.getDate(); };
@@ -576,6 +577,7 @@ function vPortal() {
   const rows = college.map(a => { const m = matches(a)[0]; return { a, m, days: a.portal?.entered != null ? -a.portal.entered : null, visits: a.schools.filter(x => isVisit(x.s)).length, offers: PORTAL_OFFERS.filter(x => x.athlete_id === a.id).length }; });
   return `<div class="pagehead"><div><p class="kicker">transfer portal · ${college.length} college athletes</p><h1>Portal <em>board.</em></h1></div><div class="acts">${audBtn('portal', 'Ask about the portal')}<button class="btn" type="button" data-act="add-athlete">Add athlete</button></div></div>
   <div class="window">${block}</div>
+  ${portalWeek(college)}
   <div class="board">${cols4}</div>
   ${panel('Portal tracker', '<span class="mono">every college athlete</span>', `<div class="scroll"><table class="stacked"><thead><tr><th>athlete</th><th>stage</th><th>days in</th><th>visits</th><th>offers</th><th>top match</th></tr></thead><tbody>
     ${rows.sort((x, y) => STAGES.findIndex(s => s.k === (y.a.portal?.stage || 'considering')) - STAGES.findIndex(s => s.k === (x.a.portal?.stage || 'considering'))).map(r => `<tr class="go" data-go="#a-${r.a.id}"><td><div class="who">${AV(r.a, 'sm')}<div><div class="nm">${esc(fullName(r.a))}</div><span class="mono">${esc(r.a.pos.toLowerCase())} · ${esc(r.a.school.toLowerCase())}</span></div></div></td><td>${stage(r.a.portal?.stage || 'considering')}</td><td class="mono">${r.days ?? '–'}</td><td class="mono">${r.visits}</td><td class="mono">${r.offers}</td><td>${r.m ? `${esc(r.m.n)} <span class="mono">${r.m.total}</span>` : '<span class="mono">–</span>'}</td></tr>`).join('')}
@@ -740,7 +742,7 @@ function vAthletes() {
   list.sort(sorters[rosterSort] || byPrio);
   const th = (k, t) => `<th><button class="sort${rosterSort === k ? ' on' : ''}" data-sort="${k}" type="button">${t}</button></th>`;
   const lv = l => A.filter(a => a.lvl === l).length;
-  return `<div class="rosterpage"><div class="pagehead"><div><p class="kicker">${pl(A.length, 'athlete')} · ${lv('college')} college · ${lv('hs')} high school</p><h1>The <em>roster.</em></h1></div><div class="acts">${audBtn('Who needs a check-in?', 'Who needs a check-in?')}<a class="btn" href="#headshots">Headshots</a><button class="btn" type="button" data-act="add-athlete">Add athlete</button></div></div>
+  return `<div class="rosterpage"><div class="pagehead"><div><p class="kicker">${pl(A.length, 'athlete')} · ${lv('college')} college · ${lv('hs')} high school</p><h1>The <em>roster.</em></h1></div><div class="acts">${audBtn('Who needs a check-in?', 'Who needs a check-in?')}<a class="btn" href="#headshots">Headshots</a><button class="btn" type="button" data-act="add-athlete">Add athlete</button><button class="btn" type="button" data-act="import-sheet">Import a sheet</button></div></div>
   <div class="dash">
     ${panel('By level', '', donut([{ label: 'College', value: lv('college'), color: 'var(--lime)' }, { label: 'High school', value: lv('hs'), color: 'var(--amber)' }, { label: 'Pro', value: lv('pro'), color: 'var(--blue)' }]), 's4 dn')}
     ${panel('Social score', '<span class="mono">top athletes</span>', hbars(A.filter(a => a.score).sort((x, y) => y.score.score - x.score.score).slice(0, 5).map(a => ({ label: fullName(a), href: '#a-' + a.id, value: a.score.score, color: 'var(--lime)' })), { max: 100 }), 's4')}
@@ -1234,6 +1236,230 @@ async function ask(text) {
 function closeAudible() { $('audible').classList.remove('open'); document.body.classList.remove('audopen'); }
 function openAudible(prefill) { $('audible').classList.add('open'); document.body.classList.add('audopen'); drawChat(); const i = $('chatin'); i.value = prefill || ''; i.focus(); }
 
+
+/* ---------------- Dec 31 (Avy: "2 through 5"): portal week, quick find and add, snooze, sheet import ---------------- */
+// 2) Portal week: who's in the portal and who's still deciding, one tap to mark entered
+const PORTAL_TASKS = [[1, f => 'Confirm ' + f + ' shows in the NCAA portal database'], [2, f => 'Send ' + f + '\'s film and one-pager to interested coaches'], [3, f => 'Set up ' + f + '\'s first calls with interested schools']];
+function portalWeek(college) {
+  if (!college.length) return '';
+  const deciding = college.filter(a => (a.portal?.stage || 'considering') === 'considering'), inn = college.filter(a => !deciding.includes(a));
+  const row = (a, right) => `<div class="row pwrow"><span class="pwav">${AV(a, 'sm')}</span><div><p><a href="#a-${a.id}">${esc(fullName(a))}</a></p><small>${esc([a.pos, a.school].filter(Boolean).join(' · ').toLowerCase())}</small></div>${right}</div>`;
+  const left = deciding.map(a => row(a, `<button class="btn sm go" type="button" data-pin="${a.id}" title="Marks ${esc(a.first)} as entered today and adds 3 paperwork tasks for you">Entered</button>`)).join('') || empty('Nobody is still deciding.');
+  const right = inn.map(a => row(a, `<span class="tag">${esc(stageOf(a.portal?.stage).t.toLowerCase())}${a.portal?.entered != null ? ' · in since ' + esc(fmt(a.portal.entered).toLowerCase()) : ''}</span>`)).join('') || empty('Nobody has entered yet.');
+  return `<div class="dash pweek mt">${panel('Still deciding', `<span class="mono">${deciding.length} · tap entered on the day they go in</span>`, left, 's6')}${panel('In the portal', `<span class="mono">${inn.length}</span>`, right, 's6')}</div>`;
+}
+async function enterPortal(a) {
+  if (!a) return;
+  const patch = { stage: 'entered', entered_on: iso(today()) };
+  try {
+    if (a.portal) throwIf(await sb.from('portal_entries').update(patch).eq('id', a.portal.id));
+    else throwIf(await sb.from('portal_entries').insert({ athlete_id: a.id, from_school_id: a.schoolId || null, ...patch }));
+    for (const [d, title] of PORTAL_TASKS) throwIf(await sb.from('tasks').insert({ title: title(a.first), athlete_id: a.id, ...forCols([me.id]), due_date: iso(D(d)), priority: 'high', created_by: me.id, source: 'manual' }));
+    await refresh(a.first + ' is in the portal. 3 paperwork tasks added for you.');
+  } catch (e) { fail(e); }
+}
+
+// 4) Snooze: move a task's due date straight from its nudge
+async function snoozeTask(id, days) {
+  const t = TASKS.find(x => x.id === id); if (!t) return;
+  await run(sb.from('tasks').update({ due_date: iso(D(days)) }).eq('id', id), (days === 1 ? 'Moved to tomorrow: ' : 'Moved to next week: ') + t.t);
+}
+const snoozeBtns = id => `<span class="snz"><button class="btn sm" type="button" data-snooze="${id}|1" aria-label="Move to tomorrow">Tomorrow</button><button class="btn sm" type="button" data-snooze="${id}|7" aria-label="Move to next week">Next week</button></span>`;
+
+// 3) Quick find and add: press / anywhere
+const DOW = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+function parseDue(text) {
+  let s = ' ' + text + ' ', due = null;
+  const take = (re, days) => { const m = re.exec(s); if (m && due == null) { due = days(m); s = s.replace(m[0], ' '); } };
+  take(/\s(?:due\s+|by\s+|on\s+)?today\s/i, () => 0);
+  take(/\s(?:due\s+|by\s+|on\s+)?(?:tomorrow|tmrw|tmr)\s/i, () => 1);
+  take(/\s(?:due\s+|by\s+)?next week\s/i, () => 7);
+  take(/\s(?:due\s+)?in (\d{1,2}) days?\s/i, m => +m[1]);
+  take(/\s(?:due\s+|by\s+|on\s+)?(sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(?:day|sday|nesday|rsday|urday)?\s/i, m => { const k = DOW.findIndex(d => d.startsWith(m[1].toLowerCase().slice(0, 3))); let n = (k - today().getDay() + 7) % 7; return n || 7; });
+  return { due, rest: s.replace(/\s+/g, ' ').trim() };
+}
+function findAthleteIn(text) {
+  const s = ' ' + text.toLowerCase().replace(/[^a-z0-9' -]/g, ' ') + ' ';
+  const has = w => w && w.length > 1 && s.includes(' ' + w.toLowerCase() + ' ');
+  const full = A.find(a => has(fullName(a))); if (full) return full;
+  for (const pick of [a => a.raw?.nicknames || [], a => [a.first], a => [a.last]]) {
+    const hits = A.filter(a => pick(a).some(has));
+    if (hits.length === 1) return hits[0];
+  }
+  return null;
+}
+let QSEL = 0;
+function quickOpen() {
+  let dlg = $('quickdlg');
+  if (!dlg) {
+    dlg = document.createElement('dialog'); dlg.id = 'quickdlg'; dlg.setAttribute('aria-label', 'Quick find and add');
+    dlg.innerHTML = `<div class="qbox"><input id="qin" type="text" autocomplete="off" placeholder="Find a player, or type a task or update" aria-label="Find a player, or type a task or update"><div id="qres" role="listbox"></div><p class="mono qhint">enter picks the highlighted line · try "call DJ about visits friday" · esc closes</p></div>`;
+    document.body.appendChild(dlg);
+    dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); const b = e.target.closest('[data-qi]'); if (b) quickRun(+b.dataset.qi); });
+    $('qin').addEventListener('input', () => { QSEL = 0; quickDraw(); });
+    $('qin').addEventListener('keydown', e => {
+      const n = $('qres').querySelectorAll('[data-qi]').length;
+      if (e.key === 'ArrowDown') { e.preventDefault(); QSEL = Math.min(n - 1, QSEL + 1); quickDraw(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); QSEL = Math.max(0, QSEL - 1); quickDraw(); }
+      else if (e.key === 'Enter') { e.preventDefault(); quickRun(QSEL); }
+    });
+  }
+  $('qin').value = ''; QSEL = 0; quickDraw();
+  if (!dlg.open) dlg.showModal();
+  $('qin').focus();
+}
+let QITEMS = [];
+function quickDraw() {
+  const text = $('qin').value.trim(), s = text.toLowerCase();
+  const players = s ? A.filter(a => (fullName(a) + ' ' + (a.raw?.nicknames || []).join(' ') + ' ' + a.school).toLowerCase().includes(s)).slice(0, 5) : [];
+  const items = players.map(a => ({ k: 'go', a, html: `<b class="who">${AV(a, 'xs')}${esc(fullName(a))}</b><span>${esc([a.pos, a.school].filter(Boolean).join(' · ').toLowerCase())}</span>` }));
+  if (text.length >= 3) {
+    const a = findAthleteIn(text), { due, rest } = parseDue(text);
+    const when = due == null ? '' : due === 0 ? ' · due today' : due === 1 ? ' · due tomorrow' : ' · due ' + fmt(due).toLowerCase();
+    const acts = [{ k: 'task', a, due, title: rest || text, html: `<b>Add task</b><span>${esc(rest || text)}${a ? ' · ' + esc(fullName(a)) : ''}${when} · for you</span>` }];
+    if (a) acts.push({ k: 'update', a, body: text, html: `<b>Add update for ${esc(a.first)}</b><span>${esc(text)}</span>` });
+    const nameOnly = players.length && players.some(p => fullName(p).toLowerCase() === s || p.first.toLowerCase() === s || p.last.toLowerCase() === s);
+    if (nameOnly) items.push(...acts); else items.unshift(...acts);
+  }
+  QITEMS = items;
+  $('qres').innerHTML = items.map((x, i) => `<button type="button" class="qrow${i === QSEL ? ' on' : ''}" data-qi="${i}" role="option" aria-selected="${i === QSEL}">${x.html}</button>`).join('') || (s ? '<div class="empty">No player matches. Type a few more words to add it as a task.</div>' : '');
+  loadAvatars();
+}
+async function quickRun(i) {
+  const x = QITEMS[i]; if (!x) return;
+  $('quickdlg').close();
+  if (x.k === 'go') { location.hash = 'a-' + x.a.id; return; }
+  if (x.k === 'task') { await run(sb.from('tasks').insert({ title: x.title, athlete_id: x.a?.id || null, ...forCols([me.id]), due_date: x.due == null ? null : iso(D(x.due)), priority: 'normal', created_by: me.id, source: 'manual' }), 'Task added'); return; }
+  if (x.k === 'update') await run(sb.from('updates').insert({ athlete_id: x.a.id, author_id: me.id, source: 'manual', category: 'general', body: x.body }), 'Update added for ' + x.a.first);
+}
+document.addEventListener('keydown', e => {
+  if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+  const t = e.target; if (t && (t.closest?.('input,textarea,select,[contenteditable="true"]') || document.querySelector('dialog[open]'))) return;
+  if (typeof me === 'undefined' || !me || me.role === 'pending' || me.role === 'partner') return;
+  e.preventDefault(); quickOpen();
+});
+
+// 5) Spreadsheet import: CSV, TSV, pasted rows or Excel, with a preview and a duplicate check
+const impKey = s => String(s || '').toLowerCase().replace(/\b(jr|sr|ii|iii|iv)\b\.?/g, '').replace(/[^a-z]/g, '');
+const HMAP = [['name', /^(name|player|playername|fullname|athlete|athletename)$/], ['first', /^(first|firstname|fname)$/], ['last', /^(last|lastname|lname|surname)$/], ['pos', /^(pos|position|positions)$/],
+  ['school', /^(school|college|team|currentschool|highschool|hs|university)$/], ['level', /^(level|type|category)$/], ['grad', /^(class|grad|gradyear|classof|year|graduation|graduationyear)$/], ['elig', /^(elig|eligibility|eligibilityleft|yearsleft)$/],
+  ['home', /^(hometown|city|home)$/], ['state', /^(state|homestate|st)$/], ['x', /^(x|twitter|xhandle|twitterhandle)$/], ['ig', /^(instagram|ig|insta)$/], ['film', /^(film|hudl|highlights|highlight|filmurl)$/],
+  ['roster', /^(roster|rosterurl|rosterlink|bio|biolink|profile)$/], ['height', /^(height|ht)$/], ['weight', /^(weight|wt)$/], ['notes', /^(notes|note|comments)$/]];
+function parseDelimited(text) {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n').filter(l => l.trim());
+  if (!lines.length) return [];
+  const sep = (lines[0].match(/\t/g) || []).length ? '\t' : (lines[0].match(/;/g) || []).length > (lines[0].match(/,/g) || []).length ? ';' : ',';
+  const out = [];
+  for (const line of lines) {
+    const cells = []; let cur = '', q = false;
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (q) { if (c === '"' && line[i + 1] === '"') { cur += '"'; i++; } else if (c === '"') q = false; else cur += c; }
+      else if (c === '"' && !cur) q = true; else if (c === sep) { cells.push(cur.trim()); cur = ''; } else cur += c;
+    }
+    cells.push(cur.trim()); out.push(cells);
+  }
+  return out;
+}
+async function readSheetFile(file) {
+  if (/\.(xlsx|xls)$/i.test(file.name)) {
+    if (!window.XLSX) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'; s.onload = ok; s.onerror = () => no(new Error('Couldn\'t open Excel files just now. Save it as CSV and try again.')); document.head.appendChild(s); });
+    const wb = window.XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    return window.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' }).map(r => r.map(c => String(c ?? '').trim())).filter(r => r.some(Boolean));
+  }
+  return parseDelimited(await file.text());
+}
+const inches = v => { const m = /^(\d)\s*['’-]?\s*(\d{1,2})?/.exec(String(v || '').trim()); if (!m) return null; const n = +m[1] * 12 + (+m[2] || 0); return n > 48 && n < 96 ? n : (/^\d{2}$/.test(String(v).trim()) ? +v : null); };
+function sheetRows(grid, defLevel) {
+  if (grid.length < 2) return { rows: [], skipped: [], unknown: [] };
+  const head = grid[0].map(h => String(h).toLowerCase().replace(/[^a-z0-9]/g, ''));
+  const col = {}, unknown = [];
+  head.forEach((h, i) => { const hit = HMAP.find(([, re]) => re.test(h)); if (hit && col[hit[0]] == null) col[hit[0]] = i; else if (h) unknown.push(grid[0][i]); });
+  const seen = new Set(A.map(a => impKey(fullName(a)))), inSheet = new Set();
+  const rows = grid.slice(1).map(r => {
+    const g = k => col[k] == null ? '' : String(r[col[k]] ?? '').trim();
+    let first = g('first'), last = g('last');
+    if (!first && g('name')) { const parts = g('name').replace(/\s+/g, ' ').split(' '); const suf = parts.length > 2 && /^(jr\.?|sr\.?|ii|iii|iv)$/i.test(parts[parts.length - 1]) ? parts.pop() : ''; first = parts.shift() || ''; last = [parts.join(' '), suf].filter(Boolean).join(' '); }
+    const lv = g('level').toLowerCase(), gy = parseInt(g('grad'), 10);
+    const level = /high|hs|prep/.test(lv) ? 'high_school' : /col|univ|ncaa|fbs|fcs/.test(lv) ? 'college' : /pro|nfl/.test(lv) ? 'pro' : gy >= new Date().getFullYear() ? 'high_school' : defLevel;
+    const key = impKey(first + ' ' + last);
+    const status = !first || !last ? 'noname' : seen.has(key) ? 'dupe' : inSheet.has(key) ? 'twice' : 'new';
+    if (status === 'new') inSheet.add(key);
+    return { first, last, level, pos: g('pos'), school: g('school'), grad: Number.isFinite(gy) ? gy : null, elig: parseInt(g('elig'), 10) || null, home: [g('home'), g('state')].filter(Boolean).join(', '),
+      x: g('x').replace(/^@/, '').replace(/^https?:\/\/(www\.)?(x|twitter)\.com\//i, ''), ig: g('ig').replace(/^@/, '').replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/\/$/, ''),
+      film: /^https?:\/\//.test(g('film')) ? g('film') : '', roster: /^https?:\/\//.test(g('roster')) ? g('roster') : '', height: inches(g('height')), weight: parseInt(g('weight'), 10) || null, notes: g('notes'), status };
+  });
+  return { rows, unknown };
+}
+let IMP = null;
+function importOpen() {
+  let dlg = $('impdlg');
+  if (!dlg) {
+    dlg = document.createElement('dialog'); dlg.id = 'impdlg'; dlg.setAttribute('aria-labelledby', 'imptitle'); document.body.appendChild(dlg);
+    dlg.addEventListener('click', async e => {
+      if (e.target === dlg || e.target.closest('[data-impclose]')) { dlg.close(); return; }
+      if (e.target.closest('[data-impread]')) { await importRead(); return; }
+      if (e.target.closest('[data-impback]')) { IMP = null; importDraw(); return; }
+      if (e.target.closest('[data-impsave]')) await importSave();
+    });
+    dlg.addEventListener('change', e => { const c = e.target.closest('[data-improw]'); if (c && IMP) { IMP.rows[+c.dataset.improw].skip = !c.checked; importDraw(true); } });
+  }
+  IMP = null; importDraw(); dlg.showModal();
+}
+function importDraw(keep) {
+  const dlg = $('impdlg'), books = myBooks();
+  if (!IMP) {
+    dlg.innerHTML = `<header><h2 id="imptitle">Import players from a sheet</h2><button class="x" type="button" data-impclose aria-label="Close">×</button></header><div class="body impbox">
+      <p class="mono">a csv or excel file, or rows copied straight from google sheets. the first row should be the column names, like name, position, school, class.</p>
+      <div class="field wide"><label for="impfile">Sheet file</label><input id="impfile" type="file" accept=".csv,.tsv,.txt,.xlsx,.xls"></div>
+      <div class="field wide"><label for="imppaste">Or paste rows</label><textarea id="imppaste" rows="5" placeholder="Name&#9;Position&#9;School&#9;Class"></textarea></div>
+      <div class="impopts"><div class="field"><label for="implevel">If the sheet doesn't say, they're</label><select id="implevel"><option value="college">College players</option><option value="high_school">High school players</option></select></div>
+      ${books.length > 1 ? `<div class="field"><label for="impbook">Client list</label><select id="impbook">${books.map(b => `<option value="${b.id}"${b.id === defaultBook() ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div>` : ''}</div>
+      <p class="err" id="imperr" role="alert"></p>
+      <div class="acts"><button class="btn" type="button" data-impclose>Cancel</button><button class="btn go" type="button" data-impread>Preview</button></div></div>`;
+    return;
+  }
+  const add = IMP.rows.filter(r => r.status === 'new' && !r.skip), why = { dupe: 'already in Legacy ARM', twice: 'listed twice in the sheet', noname: 'no full name' };
+  const body = IMP.rows.map((r, i) => `<tr class="${r.status !== 'new' || r.skip ? 'off' : ''}"><td>${r.status === 'new' ? `<input type="checkbox" class="cb" data-improw="${i}" ${r.skip ? '' : 'checked'} aria-label="Import ${esc(r.first + ' ' + r.last)}">` : ''}</td><td>${esc((r.first + ' ' + r.last).trim() || '–')}</td><td>${esc(r.pos)}</td><td>${esc(r.school)}</td><td>${r.level === 'high_school' ? 'HS' + (r.grad ? ' ' + r.grad : '') : r.level === 'pro' ? 'Pro' : 'College'}</td><td class="mono">${r.status === 'new' ? 'new' : why[r.status]}</td></tr>`).join('');
+  const scroll = keep ? dlg.querySelector('.impscroll')?.scrollTop : 0;
+  dlg.innerHTML = `<header><h2 id="imptitle">${pl(add.length, 'new player')} ready</h2><button class="x" type="button" data-impclose aria-label="Close">×</button></header><div class="body impbox">
+    <p class="mono">${pl(IMP.rows.length, 'row')} read · ${IMP.rows.filter(r => r.status === 'dupe').length} already in legacy arm, left alone${IMP.unknown.length ? ' · not imported: ' + esc(IMP.unknown.join(', ').toLowerCase()) : ''}${IMP.book ? ' · going on ' + esc(bookName(IMP.book) || 'your list') : ''}</p>
+    <div class="impscroll"><table><thead><tr><th></th><th>name</th><th>pos</th><th>school</th><th>level</th><th></th></tr></thead><tbody>${body}</tbody></table></div>
+    <p class="err" id="imperr" role="alert"></p>
+    <div class="acts"><button class="btn" type="button" data-impback>Back</button><button class="btn go" type="button" data-impsave ${add.length ? '' : 'disabled'}>Add ${pl(add.length, 'player')}</button></div></div>`;
+  if (scroll) dlg.querySelector('.impscroll').scrollTop = scroll;
+}
+async function importRead() {
+  const err = $('imperr'), f = $('impfile').files[0], paste = $('imppaste').value;
+  err.textContent = '';
+  try {
+    const grid = f ? await readSheetFile(f) : parseDelimited(paste);
+    if (grid.length < 2) { err.textContent = 'Add a sheet with a header row and at least one player.'; return; }
+    const out = sheetRows(grid, $('implevel').value);
+    if (!out.rows.some(r => r.first || r.last)) { err.textContent = 'I couldn\'t find a name column. Name the column Name, or First and Last.'; return; }
+    IMP = { ...out, book: $('impbook')?.value || defaultBook() || null };
+    importDraw();
+  } catch (e) { err.textContent = e.message || String(e); }
+}
+async function importSave() {
+  const list = IMP.rows.filter(r => r.status === 'new' && !r.skip), btn = document.querySelector('[data-impsave]'), err = $('imperr');
+  btn.disabled = true; let n = 0;
+  try {
+    for (const r of list) {
+      btn.textContent = 'Adding ' + (n + 1) + ' of ' + list.length + '…';
+      const kind = r.level === 'high_school' ? 'high_school' : r.level === 'pro' ? 'pro' : 'college';
+      const row = { first_name: r.first, last_name: r.last, level: r.level, position: r.pos || null, current_school_id: await schoolId(r.school, kind), grad_year: r.level === 'high_school' ? r.grad : null,
+        eligibility_left: r.level === 'college' ? r.elig : null, hometown: r.home || null, height_inches: r.height, weight_lbs: r.weight, x_handle: r.x || null, instagram: r.ig || null, film_url: r.film || null, roster_url: r.roster || null,
+        bio: r.notes || null, is_minor: r.level === 'high_school', contact_every_days: 14, book_id: IMP.book, last_contacted_at: new Date().toISOString() };
+      const made = throwIf(await sb.from('athletes').insert(row).select('id').single());
+      if (IMP.book) { const m = await sb.from('athlete_book_memberships').insert({ athlete_id: made.id, book_id: IMP.book }); if (m.error && !/duplicate/i.test(m.error.message)) throw m.error; }
+      if (r.level === 'college') throwIf(await sb.from('portal_entries').insert({ athlete_id: made.id, from_school_id: row.current_school_id, stage: 'considering' }));
+      n++;
+    }
+    $('impdlg').close(); IMP = null; await refresh(pl(n, 'player') + ' added');
+  } catch (e) { err.textContent = (n ? pl(n, 'player') + ' added before this stopped. ' : '') + (e.message || String(e)); btn.disabled = false; btn.textContent = 'Try the rest again'; IMP.rows.forEach((r, i) => { if (i < IMP.rows.indexOf(list[n]) && r.status === 'new') r.status = 'dupe'; }); if (n) await load(); }
+}
+
 /* ---------------- shell + router ---------------- */
 const NAV = [['Overview', [['today', 'My day'], ['desk', 'Desk'], ['calendar', 'Calendar'], ['tasks', 'Tasks']]], ['Athletes', [['portal', 'Transfer portal'], ['athletes', 'Roster'], ['recruiting', 'Recruiting'], ['prospects', 'Prospects']]], ['Business', [['deals', 'Deals'], ['contracts', 'Contract vault'], ['content', 'Content']]], ['Admin', [['team', 'Team']]]];
 const navOk = k => k !== 'contracts' || canMoney();
@@ -1516,6 +1742,7 @@ function portalRemove(id) {
 }
 /* ---------------- actions ---------------- */
 const ACTIONS = {
+  'import-sheet': () => importOpen(),
   'add-portal-offer': () => { const a = current(); if (a) portalOfferForm(a); },
   'ap-invite': () => { const a = current(); if (a) inviteForm(a); },
   'ap-upload': () => { const a = current(); if (a) portalUpload(a); },
@@ -2106,6 +2333,8 @@ function bindView(view) {
     if ((el = g('[data-mnow]'))) { const m = MOVES[+el.dataset.mnow]; if (m) { el.disabled = true; run(sb.from('move_dismissals').insert({ athlete_id: m.a, move_key: moveKey(m), kind: 'snooze', hide_until: iso(D(7)) }), 'Hidden for a week'); } return; }
     if ((el = g('[data-mdone]'))) { const m = MOVES[+el.dataset.mdone]; if (m) { el.disabled = true; moveDone(m); } return; }
     if ((el = g('[data-move]'))) { const m = MOVES[+el.dataset.move]; if (m) taskForm(m.a, null, { title: m.p, athlete: m.a, due: iso(D(m.due)), source: 'system' }); return; }
+    if ((el = g('[data-pin]'))) { el.disabled = true; enterPortal(byId(el.dataset.pin)); return; }
+    if ((el = g('[data-snooze]'))) { const [id, n] = el.dataset.snooze.split('|'); el.disabled = true; snoozeTask(id, +n); return; }
     if ((el = g('[data-dismiss]'))) { run(sb.from('alerts').update({ dismissed_at: new Date().toISOString() }).eq('id', el.dataset.dismiss), 'Dismissed'); return; }
     if ((el = g('tr[data-go]'))) { if (location.hash === '#portal') ptab = 'fit'; location.hash = el.dataset.go; }
   });

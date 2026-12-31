@@ -706,3 +706,16 @@ td.lastc{white-space:nowrap}td.lastc small{color:var(--red);opacity:.85;margin-l
 .ckrow:last-child{border-bottom:0}.ckrow input{width:17px;height:17px;accent-color:var(--neon);flex:none}
 .ckrow.done span{color:var(--mute)}.ckrow small{margin-left:auto;color:var(--dim);font-size:10.5px}
 @media(max-width:600px){.stacked td.sel{position:absolute;right:12px;margin-top:6px;padding:0}.stacked td.sel::before{display:none}.stacked tr{position:relative}.bulkbar{top:4px}}
+/* Dec 31: portal week, snooze, quick find, sheet import */
+.pweek .pwrow{grid-template-columns:auto 1fr auto;align-items:center}.pweek .pwav .av{margin:0}
+.snz{display:flex;gap:6px;margin-top:6px}.snz .btn{padding:3px 9px;font-size:12px}
+#quickdlg{background:var(--bg2,#111);color:var(--ink,#eee);border:1px solid var(--line2,#2a2a2a);border-radius:16px;padding:0;width:min(620px,94vw);max-height:86vh}#impdlg{width:min(720px,96vw)}
+#quickdlg::backdrop{background:rgba(0,0,0,.6)}
+.qbox{padding:14px}.qbox input{width:100%;font-size:17px;padding:12px 14px;border-radius:10px;border:1px solid var(--line2,#2a2a2a);background:var(--bg,#0b0b0c);color:inherit}
+#qres{display:flex;flex-direction:column;gap:2px;margin-top:10px;max-height:50vh;overflow:auto}
+.qrow{display:flex;justify-content:space-between;gap:12px;align-items:center;text-align:left;background:none;border:1px solid transparent;color:inherit;padding:9px 10px;border-radius:9px;cursor:pointer;font:inherit}
+.qrow span{color:var(--mute,#999);font-size:13px}.qrow.on,.qrow:hover{background:var(--bg3,#1a1a1a);border-color:var(--line2,#2a2a2a)}.qrow .who{display:flex;gap:8px;align-items:center}
+.qhint{margin:10px 2px 0}
+.impbox{padding:18px;display:flex;flex-direction:column;gap:10px}.impopts{display:flex;gap:12px;flex-wrap:wrap}.impopts .field{flex:1;min-width:180px}
+.impbox textarea,.impbox input[type=file],.impbox select{width:100%}
+.impscroll{max-height:46vh;overflow:auto;border:1px solid var(--line2,#2a2a2a);border-radius:10px}.impscroll table{width:100%}.impscroll tr.off td{opacity:.45}
