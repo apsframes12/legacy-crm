@@ -1,6 +1,7 @@
 // contract-help: the "Ask about your contract" box on the athlete page.
 // Rule number one: it never gives a wrong answer. It never writes answers of its own.
-// It can only hand back one of the question-and-answer pairs an admin approved in Legacy ARM, word for word.
+// Preset answers were deleted on Dec 31 at Avy's request: every question now goes to an agent.
+// It could only hand back one of the question-and-answer pairs an admin approved in Legacy ARM, word for word.
 // If the question isn't a clear, plain match to one of them, it says an agent will reach out,
 // logs the question in ARM and puts a task on the agent's list.
 // Matching: an exact match to an approved question (or one of its other wordings) answers at once.
@@ -121,11 +122,8 @@ Deno.serve(async req => {
       if ((count || 0) >= 40) return json({ answered: false, message: HANDOFF });
     }
 
-    // approved answers only; staff tests also see drafts so they can try them before approving
-    let qq = admin.from('contract_qa').select('id,question,aliases,answer,section,approved').eq('qa_set', k.qa_set);
-    if (!isTest) qq = qq.eq('approved', true);
-    const { data: qas } = await qq;
-    const r = await route(question, qas || [], key);
+    // Dec 31: Avy had the preset contract answers deleted, so every question goes to an agent as a task.
+    const r = await route(question, [], key);
 
     const row: any = { athlete_id: k.athlete_id, portal_contract_id: k.id, asked_by: uid, question, matched_qa_id: r.qa?.id || null,
       answered: !!r.qa, is_test: isTest, status: r.qa || isTest ? 'done' : 'open' };
