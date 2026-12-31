@@ -108,7 +108,7 @@ async function start(s) {
 /* ---------------- athlete home: sections stack in .wrap; the contract is the first one ---------------- */
 function contractView() {
   const k = contracts[cur];
-  root.innerHTML = `${mode === 'preview' ? `<div class="preview">Preview of ${esc(name || 'the athlete')}'s page. ${k && !k.published ? 'This contract is hidden from them right now. ' : ''}Questions here are tests and can use draft answers.</div>` : ''}
+  root.innerHTML = `${mode === 'preview' ? `<div class="preview">Preview of ${esc(name || 'the athlete')}'s page. ${k && !k.published ? 'This contract is hidden from them right now. ' : ''}Questions here are tests: they show what the athlete sees and make no task.</div>` : ''}
   <header class="top">${LOGO}<button class="link" type="button" id="so">Sign out</button></header>
   <main class="wrap">
     <div class="head"><h1>${name ? 'Hi, <em>' + esc(name) + '.</em>' : 'Athlete <em>home.</em>'}</h1><p>Welcome to your Legacy Sports Advisors home.</p></div>
@@ -119,10 +119,10 @@ function contractView() {
       <div class="pages" id="pages"><div class="loading">Opening the PDF…</div></div>
     </section>
     <aside class="ask" aria-label="Ask about the contract">
-      <header><h2>Ask a <em>question.</em></h2><p>Answers come straight from the contract.</p></header>
+      <header><h2>Ask a <em>question.</em></h2><p>Send it here and one of our agents will get back to you.</p></header>
       <div class="thread" id="thread" aria-live="polite"></div>
       <form class="askform" id="askf"><input id="askin" placeholder="Type a question" autocomplete="off" maxlength="500" aria-label="Your question"><button class="btn" type="submit">Ask</button></form>
-      <p class="note">If it's about your own situation, one of our agents will reach out to you.</p>
+      <p class="note">Every question goes to your agent, who answers it personally.</p>
     </aside>` : `<section class="doc" style="grid-column:1/-1"><div class="empty">${mode === 'preview' ? 'No contract on this athlete\'s page yet. Upload one from their profile in Legacy ARM.' : 'Nothing here yet. Your agent will let you know when your contract is ready.'}</div></section>`}
   </main>`;
   $('so').onclick = signOut;
