@@ -24,7 +24,7 @@ function makeMock(role){
   [['Vale','assistant','recruiting','SMU set the official visit. They want updated film before he arrives.',5],['Hale','quick_update','portal','Committed to Baylor. Family likes the DL coach.',30],['Ortiz','manual','deal','Ridgeline came back at $2,400 for 6 posts. We asked for $3,000.',22],['Lawson','manual','recruiting','North Texas offered. That makes three.',52],['Mensah','manual','media','Commitment post did well. Ridgeline wants a second round.',120],['Whitfield','manual','portal','Torn. Wants to see if the new OC keeps him as QB1.',400]].forEach((u,i)=>db.updates.push({id:'u'+i,athlete_id:id(u[0]),author_id:U,source:u[1],category:u[2],body:u[3],created_at:new Date(Date.now()-u[4]*36e5).toISOString()}));
   db.updates.sort((a,b)=>b.created_at.localeCompare(a.created_at));
   [['Cut film for SMU','Vale',H,-1,'high'],['Post Baylor commitment graphic','Hale',U,0,'high'],['Call Cam\'s dad about portal timing','Whitfield',U,1,'normal'],['Send Ridgeline counteroffer','Ortiz',U,2,'normal']].forEach((t,i)=>db.tasks.push({id:'t'+i,title:t[0],athlete_id:id(t[1]),assigned_to:t[2],due_date:iso(t[3]),priority:t[4],stage:'todo'}));
-  db.portal_offers=[]; db.portal_offer_financials=[]; db.athlete_financials=[];
+  db.portal_offers=[]; db.portal_offer_financials=[]; db.athlete_financials=[]; db.athlete_checklist=[]; db.athletes.slice(0,4).forEach(x=>x.primary_agent_id=U);
   db.key_dates.push({id:'k1',title:'Winter transfer portal window (sample dates)',kind:'portal_window',starts_on:iso(10),ends_on:iso(24)});
   db.alerts.push({id:'al1',kind:'no_contact',severity:'warning',message:'No contact with Isaiah Brandt in 21 days',link_path:'/athletes/'+id('Brandt'),user_id:null,dismissed_at:null,created_at:'1'});
 
@@ -68,7 +68,7 @@ function makeMock(role){
         if(op==='select'){ data=rows.filter(r=>filters.every(f=>f(r))); if(single) data=data[0]||null; }
         else if(op==='delete'){ db[table]=rows.filter(r=>!filters.every(f=>f(r))); log.push([op,table]); data=null; }
         else if(op==='upsert'&&[].concat(payload).every(p=>rows.some(r=>conflict.every(c=>p[c]!=null&&r[c]==p[c])))){ const arr=[].concat(payload).map(p=>{const r=rows.find(r=>conflict.every(c=>r[c]==p[c]));Object.assign(r,p);return r;}); log.push([op,table,payload]); data=single?arr[0]:arr; }
-        else if(op==='insert'||op==='upsert'){ const arr=[].concat(payload).map(p=>({id:'new'+Math.random().toString(36).slice(2,8),created_at:new Date().toISOString(),...p})); db[table]=(db[table]||[]).concat(arr); log.push([op,table,payload]); data=single?arr[0]:arr; }
+        else if(op==='insert'||op==='upsert'){ const arr=[].concat(payload).map(p=>({id:'new'+Math.random().toString(36).slice(2,8),created_at:new Date().toISOString(),...p})); db[table]=(db[table]||[]).concat(arr); log.push([op,table,payload]); if(table==='updates') arr.forEach(u=>{ if(u.athlete_id&&(u.category==='contact'||u.contact_method)){ const x=db.athletes.find(z=>z.id===u.athlete_id); if(x) x.last_contacted_at=u.created_at; } }); data=single?arr[0]:arr; }
         else { const hit=rows.filter(r=>filters.every(f=>f(r))); hit.forEach(r=>Object.assign(r,payload)); log.push([op,table,payload]); data=hit; }
         return Promise.resolve({data,error:null}).then(res,rej);
       }

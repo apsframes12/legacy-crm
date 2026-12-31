@@ -50,7 +50,7 @@ const dealCol = s => s === 'active' || s === 'signed' ? 'var(--neon)' : s === 'c
 let session = null, me = null;
 let PEOPLE = {}, A = [], SCHOOLS = [], TASKS = [], UPDATES = [], KEYDATES = [], ALERTS = [], PORTAL_OFFERS = [];
 let INTEL = [], PROSPECTS = [], CONTRACTS = [], QUEUE = [], MEDIA = [], PARTNERS = [];
-let BOOKS = [], BMEM = [], SHARES = [], ABM = [], WAITING = [];
+let BOOKS = [], BMEM = [], SHARES = [], ABM = [], WAITING = [], CHECKS = [];
 let PCON = [], PINV = [], PLOG = [], PQS = [];
 let calSeenTask = false, vaultF = 'all', hlevel = 'all', tfilter = 'mine', ptab = 'overview', calMonth = 0, calTypes = null, rosterSort = 'priority', rosterSaving = false, selectedPortalOffer = null, selectedRecruitingSchool = null;
 const canMoney = () => !!me && (me.role === 'admin' || me.can_view_finances);
@@ -129,6 +129,7 @@ async function load() {
   BMEM = await q(sb.from('book_members').select('*')).catch(() => []);
   SHARES = await q(sb.from('athlete_shares').select('*')).catch(() => []);
   ABM = await q(sb.from('athlete_book_memberships').select('*')).catch(() => []);
+  CHECKS = await q(sb.from('athlete_checklist').select('athlete_id,item')).catch(() => []);
   try { const td = iso(today()); DISMISS = (await q(sb.from('move_dismissals').select('athlete_id,move_key,kind,hide_until'))).filter(x => x.hide_until >= td); } catch (e) { DISMISS = []; console.warn('move_dismissals', e); }
   const contracts = canMoney() ? await q(sb.from('contracts').select('*').order('created_at', { ascending: false })) : [];
   if (canMoney()) {
@@ -159,7 +160,7 @@ async function load() {
     });
     const dob = dobs.find(d => d.athlete_id === a.id)?.date_of_birth || null;
     return {
-      id: a.id, first: a.first_name, last: a.last_name, pos: a.position || '', raw: a, book: a.book_id || null, books: ABM.filter(m => m.athlete_id === a.id && !m.removed_at).map(m => m.book_id), rstat: a.roster_status || null, prio: a.priority ?? null,
+      id: a.id, first: a.first_name, last: a.last_name, pos: a.position || '', raw: a, book: a.book_id || null, books: ABM.filter(m => m.athlete_id === a.id && !m.removed_at).map(m => m.book_id), check: CHECKS.filter(c => c.athlete_id === a.id).map(c => c.item), rstat: a.roster_status || null, prio: a.priority ?? null,
       lvl: a.level === 'high_school' ? 'hs' : a.level, school: sName(a.current_school_id), schoolId: a.current_school_id, elig: a.eligibility_left, cls: a.grad_year,
       ht: ht(a.height_inches), wt: a.weight_lbs, num: a.jersey_number || '', home: a.hometown || '',
       contact: a.last_contacted_at ? -Math.floor((now - new Date(a.last_contacted_at)) / 864e5) : null, every: a.contact_every_days || 14,
@@ -633,8 +634,105 @@ async function moveRoster(id, dir) {
     render();
   }
 }
+/* ---------------- Dec 31 (Avy: "do 1-5"): checklist, roster views + bulk actions, one-tap contact, My day ---------------- */
+// Player checklist: a few come straight from the profile; the rest are ticked by hand.
+const CHECK_ITEMS = [
+  ['agency_contract', 'Agency agreement signed'],
+  ['nil_disclosure', 'NIL deals reported to the school'],
+  ['highlight_tape', 'Highlight tape ready'],
+  ['headshot', 'Headshot', a => !!a.photo],
+  ['bio', 'Bio written', a => !!a.raw?.bio],
+  ['socials', 'Social handles added', a => !!(a.raw?.instagram || a.raw?.x_handle)],
+  ['family', 'Parent or family contact', a => a.contacts.length > 0]
+];
+const checkAuto = (a, k) => { const it = CHECK_ITEMS.find(x => x[0] === k); return !!(it && it[2] && it[2](a)); };
+const checkDone = (a, k) => checkAuto(a, k) || (a.check || []).includes(k);
+const checkCount = a => CHECK_ITEMS.filter(([k]) => checkDone(a, k)).length;
+const checkMissing = a => CHECK_ITEMS.filter(([k]) => !checkDone(a, k)).map(x => x[1]);
+function checklistPanel(a) {
+  const n = checkCount(a), all = CHECK_ITEMS.length;
+  return panel('Checklist', `<span class="mono">${n}/${all}</span>`, `<div class="checklist">${CHECK_ITEMS.map(([k, t, auto]) => {
+    const isAuto = checkAuto(a, k), done = checkDone(a, k);
+    return `<label class="ckrow${done ? ' done' : ''}"><input type="checkbox" data-ck="${k}" data-ca="${a.id}"${done ? ' checked' : ''}${isAuto ? ' disabled' : ''}><span>${esc(t)}</span>${isAuto ? '<small class="mono">from profile</small>' : auto ? '<small class="mono">or add it to the profile</small>' : ''}</label>`;
+  }).join('')}</div>`, 's4');
+}
+// Roster views: one click, remembered on this device.
+const VIEWS = [['all', 'All players'], ['mine', 'My players'], ['portal', 'In the portal'], ['considering', 'Considering portal'], ['quiet', 'Needs a check-in'], ['missing', 'Checklist not done']];
+let rosterView = localStorage.getItem('arm-roster-view') || 'all';
+const SEL = new Set();
+const isMine = a => a.raw?.primary_agent_id === me.id || SHARES.some(s => s.athlete_id === a.id && s.user_id === me.id)
+  || (a.books || []).some(b => BMEM.some(m => m.book_id === b && m.user_id === me.id)) || (a.book && BMEM.some(m => m.book_id === a.book && m.user_id === me.id));
+const inView = (a, v) => v === 'mine' ? isMine(a) : v === 'portal' ? (a.rstat === 'portal' || ['entered', 'visiting'].includes(a.portal?.stage)) : v === 'considering' ? a.rstat === 'considering_portal'
+  : v === 'quiet' ? quiet(a) : v === 'missing' ? checkCount(a) < CHECK_ITEMS.length : true;
+function bulkBar() {
+  if (!SEL.size) return '';
+  const opts = [['', 'Set status…'], ...RSTAT.college.map(o => [o[0], o[1] + ' (college)']), ...RSTAT.hs.map(o => [o[0], o[1] + ' (high school)'])];
+  return `<div class="bulkbar"><b>${SEL.size} selected</b><select data-bulkstatus aria-label="Set status for the selected players">${opts.map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join('')}</select>
+    <button class="btn sm" type="button" data-act="bulk-task">Add a task</button><button class="btn sm" type="button" data-act="bulk-contact">Log contact</button><button class="link" type="button" data-act="bulk-clear">Clear</button></div>`;
+}
+const logBtn = a => `<button class="logc" type="button" data-logc="${a.id}" aria-label="Log contact with ${esc(fullName(a))}" title="Log a call or text">Log</button>`;
+function contactForm(list) {
+  const one = list.length === 1 ? list[0] : null;
+  openForm(one ? 'Log contact with ' + one.first : 'Log contact with ' + list.length + ' players', [
+    { id: 'method', label: 'How', type: 'select', value: 'call', options: [['call', 'Call'], ['text', 'Text'], ['email', 'Email'], ['in_person', 'In person'], ['video', 'Video call'], ['dm', 'Social DM']] },
+    ...(one ? [{ id: 'with', label: 'With', value: one.first, list: [one.first, ...one.contacts.map(c => c.n)] }] : []),
+    { id: 'body', label: 'Short note', type: 'textarea', value: '' }
+  ], async v => {
+    for (const a of list) throwIf(await sb.from('updates').insert({ athlete_id: a.id, author_id: me.id, source: 'manual', category: 'contact', contact_method: v.method,
+      body: (one && v.with && v.with !== one.first ? 'With ' + v.with + ': ' : '') + (v.body || ({ call: 'Called', text: 'Texted', email: 'Emailed', in_person: 'Met with', video: 'Video call with', dm: 'Messaged' }[v.method] + ' ' + a.first + '.')) }));
+    SEL.clear();
+    await refresh(list.length === 1 ? 'Contact logged' : 'Contact logged for ' + list.length + ' players');
+  });
+}
+function bulkTask(list) {
+  openForm('Add a task for ' + list.length + ' players', [
+    { id: 'msg', type: 'note', value: 'Each player gets their own copy of the task.' },
+    { id: 'title', label: 'Task', req: true, wide: true },
+    { id: 'who', label: 'For (pick everyone it\'s for)', type: 'checks', req: true, reqMsg: NEED_FOR, value: [], options: forOpts([]) },
+    { id: 'due', label: 'Due', type: 'date', value: iso(D(1)) },
+    { id: 'pri', label: 'Priority', type: 'select', value: 'normal', options: [['low', 'Low'], ['normal', 'Normal'], ['high', 'High'], ['urgent', 'Urgent']] }
+  ], async v => {
+    if (!v.who.length) throw new Error(NEED_FOR);
+    for (const a of list) throwIf(await sb.from('tasks').insert({ title: v.title, athlete_id: a.id, ...forCols(v.who), due_date: v.due || null, priority: v.pri, created_by: me.id, source: 'manual' }));
+    SEL.clear();
+    await refresh('Task added for ' + list.length + ' players');
+  });
+}
+async function bulkStatus(val) {
+  const list = A.filter(a => SEL.has(a.id));
+  const fits = list.filter(a => (RSTAT[a.lvl] || []).some(o => o[0] === val)), skip = list.length - fits.length;
+  for (const a of fits) throwIf(await sb.from('athletes').update({ roster_status: val }).eq('id', a.id));
+  SEL.clear();
+  await refresh('Status set for ' + pl(fits.length, 'player') + (skip ? '. ' + pl(skip, 'player') + ' skipped because that status is for a different level' : ''));
+}
+// My day: what's on your plate, for the signed-in person.
+function vToday() {
+  const d = today(), mine = TASKS.filter(t => !t.done && t.whoAll.includes(me.id));
+  const late = mine.filter(t => t.due != null && t.due < 0).sort((x, y) => x.due - y.due), now = mine.filter(t => t.due === 0);
+  const week = mine.filter(t => t.due != null && t.due > 0 && t.due <= 7).sort((x, y) => x.due - y.due);
+  const dates = KEYDATES.filter(k => k.d != null && k.d >= 0 && k.d <= 7 && !(k.linked && k.linked.whoAll.includes(me.id))).sort((x, y) => x.d - y.d);
+  const quietList = A.filter(quiet).sort((x, y) => (x.contact ?? -9999) - (y.contact ?? -9999));
+  const mineQuiet = quietList.filter(isMine), showQuiet = (mineQuiet.length ? mineQuiet : quietList).slice(0, 10);
+  const follow = PROSPECTS.filter(p => p.next_step_on && !['signed', 'passed'].includes(p.stage) && offset(p.next_step_on) <= 0);
+  const name = (PEOPLE[me.id]?.full_name || '').split(' ')[0] || 'there';
+  const hr = new Date().getHours(), hi = hr < 12 ? 'Morning' : hr < 17 ? 'Afternoon' : 'Evening';
+  const dateRow = k => `<div class="row"><span class="dot" style="background:${KCOL[k.k] || 'var(--grey)'}"></span><div><p>${k.a ? `<a href="#a-${k.a}">${esc(k.t)}</a>` : esc(k.t)}</p><small>${esc(KLABEL[k.k] || k.k)}${k.linked ? ' · for ' + esc(k.linked.whoAll.map(w => w === me.id ? 'you' : pname(w)).join(', ')) : ''}</small></div><span class="due">${rel(k.d).toLowerCase()}</span></div>`;
+  const quietRow = a => `<div class="row"><span class="dot" style="background:var(--red)"></span><div><p><a href="#a-${a.id}">${esc(fullName(a))}</a></p><small>${a.contact == null ? 'never logged' : 'last contact ' + contactTxt(a).toLowerCase()} · ${esc(a.school || '')}</small></div><span class="due">${logBtn(a)}</span></div>`;
+  return `<div class="pagehead"><div><p class="kicker"><span class="pulse"></span>${WK[d.getDay()].toLowerCase()} · ${MON[d.getMonth()].toLowerCase()} ${d.getDate()} · my day</p><h1>${hi}, <em>${esc(name)}.</em></h1></div>
+    <div class="acts"><button class="btn go" type="button" data-act="quick">Quick update</button><button class="btn" type="button" data-act="add-task">Add task</button></div></div>
+  <div class="kpis k4">${kpi('overdue', late.length, late.length ? 'yours, past due' : 'nothing late', late.length ? 'bad' : '')}${kpi('due today', now.length, 'your tasks')}${kpi('this week', week.length + dates.length, pl(week.length, 'task') + ' · ' + pl(dates.length, 'date'))}${kpi('need a check-in', quietList.length, '2+ weeks quiet', quietList.length ? 'bad' : '')}</div>
+  <div class="dash">
+    ${panel('Overdue', `<span class="mono">${late.length}</span>`, late.map(t => taskRow(t)).join('') || empty('Nothing overdue.'), 's6')}
+    ${panel('Today', `<span class="mono">${now.length}</span>`, now.map(t => taskRow(t)).join('') || empty('Nothing due today.'), 's6')}
+    ${panel('This week', '<a class="mono" href="#calendar">calendar →</a>', (week.map(t => taskRow(t)).join('') + dates.map(dateRow).join('')) || empty('Nothing on the calendar this week.'), 's6')}
+    ${panel('Check in with', `<span class="mono">${mineQuiet.length ? 'your players' : 'everyone'} · ${quietList.length}</span>`, showQuiet.map(quietRow).join('') + (quietList.length > 10 ? `<p class="hint"><a href="#athletes" data-view="quiet">See all ${quietList.length} on the roster →</a></p>` : '') || empty('Everyone has been checked in with.'), 's6')}
+    ${follow.length ? panel('Prospect follow-ups', `<span class="mono">${follow.length}</span>`, follow.map(p => `<div class="row"><span class="dot" style="background:#7fe0c8"></span><div><p>${esc(p.next_step || 'Follow up')} · ${esc(p.first_name + ' ' + p.last_name)}</p><small>prospect</small></div><span class="due">${rel(offset(p.next_step_on)).toLowerCase()}</span></div>`).join(''), 's12') : ''}
+  </div>`;
+}
+
 function vAthletes() {
-  const list = A.filter(a => hlevel === 'all' || a.lvl === hlevel);
+  const list = A.filter(a => (hlevel === 'all' || a.lvl === hlevel) && inView(a, rosterView));
+  const vchips = VIEWS.map(([k, t]) => `<button class="chip${rosterView === k ? ' on' : ''}" data-rview="${k}" type="button">${t} <span class="mono">${A.filter(a => (hlevel === 'all' || a.lvl === hlevel) && inView(a, k)).length}</span></button>`).join('');
   const chips = [['all', 'Everyone'], ['college', 'College'], ['hs', 'High school'], ['pro', 'Pro']].map(([k, t]) =>
     `<button class="chip${hlevel === k ? ' on' : ''}" data-lvl="${k}" type="button">${t}</button>`).join('');
   const sorters = { priority: byPrio, last: (x, y) => x.last.localeCompare(y.last), social: (x, y) => (y.score?.score ?? -1) - (x.score?.score ?? -1), contact: (x, y) => (x.contact ?? -999) - (y.contact ?? -999), tasks: (x, y) => TASKS.filter(t => !t.done && t.a === y.id).length - TASKS.filter(t => !t.done && t.a === x.id).length };
@@ -648,15 +746,17 @@ function vAthletes() {
     ${panel('Days since contact', '<span class="mono">longest first</span>', hbars(A.filter(a => a.contact != null).sort((x, y) => x.contact - y.contact).slice(0, 5).map(a => ({ label: fullName(a), href: '#a-' + a.id, value: -a.contact, color: quiet(a) ? 'var(--red)' : 'var(--ink)' }))), 's4')}
   </div>
   <div class="chips" style="margin-top:22px">${chips}</div>
-  ${list.length ? `<div class="panel"><div class="pb flush scroll"><table class="stacked roster"><thead><tr>${th('last', 'athlete')}<th>level</th><th>school</th><th>status</th>${canEarn() ? '<th>projection college annual earnings</th><th>college annual earnings</th>' : ''}${th('social', 'social')}${th('contact', 'last contact')}${th('tasks', 'open tasks')}${th('priority', 'priority')}</tr></thead><tbody>
+  <div class="chips views">${vchips}</div>
+  ${bulkBar()}
+  ${list.length ? `<div class="panel"><div class="pb flush scroll"><table class="stacked roster"><thead><tr><th class="sel"><input type="checkbox" data-selall aria-label="Select all shown"${list.length && list.every(a => SEL.has(a.id)) ? ' checked' : ''}></th>${th('last', 'athlete')}<th>level</th><th>school</th><th>status</th>${canEarn() ? '<th>projection college annual earnings</th><th>college annual earnings</th>' : ''}${th('social', 'social')}${th('contact', 'last contact')}<th>checklist</th>${th('tasks', 'open tasks')}${th('priority', 'priority')}</tr></thead><tbody>
   ${list.map((a, idx) => {
-    const status = rstatCell(a), up = rosterSort === 'priority' && idx > 0, down = rosterSort === 'priority' && idx < list.length - 1;
-    return `<tr class="go" data-go="#a-${a.id}"><td><div class="who">${AV(a, 'sm')}<div><div class="nm">${esc(fullName(a))}</div><span class="mono">${esc(a.pos.toLowerCase())}${a.num ? ' · #' + esc(a.num) : ''}</span></div></div></td>
+    const status = rstatCell(a), canMove = rosterSort === 'priority' && rosterView === 'all', up = canMove && idx > 0, down = canMove && idx < list.length - 1, cc = checkCount(a);
+    return `<tr class="go" data-go="#a-${a.id}"><td class="sel"><input type="checkbox" data-sel="${a.id}" aria-label="Select ${esc(fullName(a))}"${SEL.has(a.id) ? ' checked' : ''}></td><td><div class="who">${AV(a, 'sm')}<div><div class="nm">${esc(fullName(a))}</div><span class="mono">${esc(a.pos.toLowerCase())}${a.num ? ' · #' + esc(a.num) : ''}</span></div></div></td>
       <td>${a.lvl === 'hs' ? 'HS' + (a.cls ? ' · ' + a.cls : '') : a.lvl === 'pro' ? 'Pro' : 'College' + (a.elig != null ? ' · ' + yrs(a.elig) : '')}</td><td>${esc(a.school)}</td><td>${status}</td>
       ${canEarn() ? `<td class="mono">${a.raw.projection_college_annual_earnings == null ? "–" : "$" + Number(a.raw.projection_college_annual_earnings).toLocaleString("en-US")}</td><td class="mono">${a.raw.college_annual_earnings == null ? "–" : "$" + Number(a.raw.college_annual_earnings).toLocaleString("en-US")}</td>` : ""}
-      <td style="color:${quiet(a) ? 'var(--red)' : 'inherit'}">${contactTxt(a)}</td><td class="mono">${TASKS.filter(t => !t.done && t.a === a.id).length}</td>
-      <td class="prio"><div class="rowctl arrows"><span class="mono">${rosterSort === 'priority' ? idx + 1 : ''}</span><button type="button" class="arw" data-rmove="${a.id}" data-dir="-1" aria-label="Move ${esc(fullName(a))} up"${rosterSaving || up || rosterSort !== 'priority' ? ' disabled' : ''}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="arw" data-rmove="${a.id}" data-dir="1" aria-label="Move ${esc(fullName(a))} down"${rosterSaving || down || rosterSort !== 'priority' ? ' disabled' : ''}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></td></tr>`;
-  }).join('')}</tbody></table></div></div>` : empty('No athletes yet. Add your first one.')}</div>`;
+      <td class="lastc"><span style="color:${quiet(a) ? 'var(--red)' : 'inherit'}">${contactTxt(a)}${quiet(a) ? ' <small class="mono">check in</small>' : ''}</span> ${logBtn(a)}</td><td class="mono" title="${esc(checkMissing(a).join(', ') ? 'Missing: ' + checkMissing(a).join(', ') : 'All done')}" style="color:${cc < CHECK_ITEMS.length ? 'var(--amber)' : 'var(--neon)'}">${cc}/${CHECK_ITEMS.length}</td><td class="mono">${TASKS.filter(t => !t.done && t.a === a.id).length}</td>
+      <td class="prio"><div class="rowctl arrows"><span class="mono">${rosterSort === 'priority' ? idx + 1 : ''}</span><button type="button" class="arw" data-rmove="${a.id}" data-dir="-1" aria-label="Move ${esc(fullName(a))} up"${rosterSaving || !up ? ' disabled' : ''}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="arw" data-rmove="${a.id}" data-dir="1" aria-label="Move ${esc(fullName(a))} down"${rosterSaving || !down ? ' disabled' : ''}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></td></tr>`;
+  }).join('')}</tbody></table></div></div>` : (A.length ? empty('No players in this view.') : empty('No athletes yet. Add your first one.'))}</div>`;
 }
 
 const schoolTable = a => a.schools.length ? `<div class="scroll"><table><thead><tr><th>school</th><th>stage</th><th>date</th><th>contact</th><th>fit</th></tr></thead><tbody>${a.schools.map(x => { const f = a.fit.find(y => y.sid === x.sid); return `<tr><td>${esc(x.n)}</td><td>${st(RCOL[x.s] || 'var(--grey)', RSTAGE[x.s] || x.s)}</td><td class="mono">${x.d == null ? '' : fmt(x.d).toLowerCase()}</td><td style="color:var(--mute)">${esc(x.coach)}</td><td class="mono">${f?.overall ?? x.fit ?? ''}</td></tr>`; }).join('')}</tbody></table></div>` : empty('No schools yet.');
@@ -1016,6 +1116,7 @@ async function vAthlete(a) {
       ${panel('Next <em>moves</em>', '', movesList(moves(a), 7), 's7')}
       ${panel('Activity', '<span class="mono"><span class="pulse"></span>live</span>', `<div class="logwrap">${ups.slice(0, 8).map(u => logRow(u, false)).join('') || empty('Nothing logged yet.')}</div>`, 's5 flush')}
       ${panel('Open tasks', `<span class="mono">${tasks.length}</span>`, tasks.map(t => taskRow(t, false)).join('') || empty('Nothing open.'), 's4')}
+      ${checklistPanel(a)}
       ${panel('Contacts', '<button class="btn sm" type="button" data-act="add-contact">Add</button>', a.contacts.map(c => `<div class="kv"><span>${esc(c.n)} <span class="mono">· ${esc(c.r.toLowerCase())}</span></span><span class="tapcol">${phoneLinks(c.ph)}${emailLink(c.em)}${!c.ph && !c.em ? '–' : ''}</span></div>`).join('') || empty('No contacts yet.'), 's4')}
       ${headshotPanel(a)}
       ${sharePanel(a)}
@@ -1132,7 +1233,7 @@ function closeAudible() { $('audible').classList.remove('open'); document.body.c
 function openAudible(prefill) { $('audible').classList.add('open'); document.body.classList.add('audopen'); drawChat(); const i = $('chatin'); i.value = prefill || ''; i.focus(); }
 
 /* ---------------- shell + router ---------------- */
-const NAV = [['Overview', [['desk', 'Desk'], ['calendar', 'Calendar'], ['tasks', 'Tasks']]], ['Athletes', [['portal', 'Transfer portal'], ['athletes', 'Roster'], ['recruiting', 'Recruiting'], ['prospects', 'Prospects']]], ['Business', [['deals', 'Deals'], ['contracts', 'Contract vault'], ['content', 'Content']]], ['Admin', [['team', 'Team']]]];
+const NAV = [['Overview', [['today', 'My day'], ['desk', 'Desk'], ['calendar', 'Calendar'], ['tasks', 'Tasks']]], ['Athletes', [['portal', 'Transfer portal'], ['athletes', 'Roster'], ['recruiting', 'Recruiting'], ['prospects', 'Prospects']]], ['Business', [['deals', 'Deals'], ['contracts', 'Contract vault'], ['content', 'Content']]], ['Admin', [['team', 'Team']]]];
 const navOk = k => k !== 'contracts' || canMoney();
 const ROUTES = NAV.flatMap(g => g[1].map(x => x[0]));
 const BOT = (sz = 24, cls = '') => `<svg class="bot ${cls}" width="${sz}" height="${sz}" viewBox="0 0 48 48" aria-hidden="true"><line x1="24" y1="5" x2="24" y2="12" stroke="#c8ff3d" stroke-width="2.4" stroke-linecap="round"/><circle cx="24" cy="4.5" r="3" fill="#c8ff3d"/><path d="M4 27C8 13.5 40 13.5 44 27C40 40.5 8 40.5 4 27Z" fill="#c8ff3d"/><path d="M17.5 18.6H30.5M20 16.8V20.4M23 16.6V20.6M26 16.6V20.6M29 16.8V20.4" stroke="#0b0b0c" stroke-width="1.8" stroke-linecap="round"/><rect x="12" y="23" width="24" height="9" rx="4.5" fill="#0b0b0c"/><circle class="eye" cx="18.5" cy="27.5" r="2.3" fill="#c8ff3d"/><circle class="eye" cx="29.5" cy="27.5" r="2.3" fill="#c8ff3d"/><path d="M21 35.2H27" stroke="#0b0b0c" stroke-width="1.8" stroke-linecap="round"/></svg>`;
@@ -1141,7 +1242,7 @@ const MARK = '<img class="lsa" src="icons/lsa-mark.png" alt="" width="54" height
 function shell() {
   const partner = me.role === 'partner';
   root.innerHTML = `<div class="app${partner ? ' solo' : ''}">
-  ${partner ? '' : `<aside class="side"><a class="logo" href="#desk" aria-label="Legacy Sports Advisors">${MARK}<b>Legacy</b><span>arm</span></a><nav id="nav"></nav></aside>`}
+  ${partner ? '' : `<aside class="side"><a class="logo" href="#today" aria-label="Legacy Sports Advisors">${MARK}<b>Legacy</b><span>arm</span></a><nav id="nav"></nav></aside>`}
   <div class="mainwrap">
   <header class="top">
     ${partner ? `<a class="logo" href="#">${MARK}<b>Legacy</b><span>partners</span></a>` : `<div class="search">
@@ -1198,17 +1299,18 @@ const TABI = {
   desk: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
   portal: '<path d="M4 12h12"/><path d="M12 6l6 6-6 6"/><path d="M20 4v16"/>',
   athletes: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3.2 3.2 0 0 1 0 6.4"/><path d="M18 14c2 .7 3 2.8 3 6"/>',
+  today: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>'
 };
 const tabIcon = k => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TABI[k]}</svg>`;
 function renderTabs(route, badge) {
   const tb = $('tabbar'); if (!tb) return;
-  const main = ['desk', 'portal', 'athletes'];
-  const label = { desk: 'Desk', portal: 'Portal', athletes: 'Roster' };
+  const main = ['today', 'portal', 'athletes'];
+  const label = { today: 'My day', portal: 'Portal', athletes: 'Roster' };
   const moreCount = (badge.tasks || 0) + (badge.prospects || 0) + (badge.content || 0) + (badge.team || 0);
   const inMore = !main.includes(route);
   const tab = k => `<a href="#${k}" class="tab${route === k ? ' on' : ''}"${route === k ? ' aria-current="page"' : ''}>${tabIcon(k)}<span>${label[k]}</span>${badge[k] ? `<i>${badge[k]}</i>` : ''}</a>`;
-  tb.innerHTML = tab('desk') + tab('portal') + `<button class="tab aud" type="button" data-tabaud aria-label="Ask Audible">${BOT(34)}</button>` + tab('athletes') +
+  tb.innerHTML = tab('today') + tab('portal') + `<button class="tab aud" type="button" data-tabaud aria-label="Ask Audible">${BOT(34)}</button>` + tab('athletes') +
     `<button class="tab${inMore ? ' on' : ''}" type="button" data-more aria-label="More pages">${tabIcon('more')}<span>More</span>${moreCount ? `<i>${moreCount}</i>` : ''}</button>`;
   $('moreitems').innerHTML = NAV.map(([g, items]) => `<div class="msg"><span class="mono">${g.toLowerCase()}</span>${items.filter(([k]) => navOk(k) && !main.includes(k)).map(([k, t]) => `<a href="#${k}" class="${k === route ? 'on' : ''}">${t}${badge[k] ? `<i>${badge[k]}</i>` : ''}</a>`).join('')}${g === 'Athletes' ? `<a href="${PF_URL}" class="ext">ProgramFit<i>↗</i></a>` : ''}${g === 'Business' ? `<a href="${STUDIO_URL}" class="ext">Legacy Studio<i>↗</i></a>` : ''}</div>`).join('');
 }
@@ -1217,15 +1319,15 @@ async function render() {
   if (!me) return;
   if (!$('view')) shell();
   if (me.role === 'partner') { $('view').innerHTML = vPartner(); loadThumbs(); return; }
-  const h = (location.hash || '#desk').slice(1);
+  const h = (location.hash || '#today').slice(1);
   const a = h.startsWith('a-') ? byId(h.slice(2)) : null;
   if (a && a.id !== lastAth) { ptab = 'overview'; lastAth = a.id; }
-  const route = a ? (a.lvl === 'hs' ? 'recruiting' : a.lvl === 'pro' ? 'athletes' : 'portal') : (ROUTES.includes(h) ? h : h === 'headshots' ? 'athletes' : 'desk');
+  const route = a ? (a.lvl === 'hs' ? 'recruiting' : a.lvl === 'pro' ? 'athletes' : 'portal') : (ROUTES.includes(h) ? h : h === 'headshots' ? 'athletes' : 'today');
   const badge = { portal: A.filter(x => x.lvl === 'college' && ['entered', 'visiting'].includes(x.portal?.stage)).length, tasks: TASKS.filter(t => t.whoAll.includes(me.id) && !t.done).length, prospects: PROSPECTS.filter(p => p.next_step_on && !['signed', 'passed'].includes(p.stage) && offset(p.next_step_on) <= 0).length, content: MEDIA.filter(m => m.status === 'new').length, team: Object.values(PEOPLE).filter(p => p.role === 'pending' && !['cutroom', 'athlete'].includes(p.signup_app)).length };
   $('nav').innerHTML = NAV.map(([g, items]) => `<div class="ng"><span class="mono">${g.toLowerCase()}</span>${items.filter(([k]) => navOk(k)).map(([k, t]) => `<a href="#${k}" class="${k === route ? 'on' : ''}">${t}${badge[k] ? `<i>${badge[k]}</i>` : ''}</a>`).join('')}${g === 'Athletes' ? `<a href="${PF_URL}" class="ext">ProgramFit<i>↗</i></a>` : ''}${g === 'Business' ? `<a href="${STUDIO_URL}" class="ext">Legacy Studio<i>↗</i></a>` : ''}</div>`).join('');
   renderTabs(route, badge);
   const seq = ++renderSeq;
-  const html = a ? await vAthlete(a) : h === 'headshots' ? vHeadshots() : ({ desk: vDesk, portal: vPortal, athletes: vAthletes, recruiting: vRecruiting, prospects: vProspects, deals: vDeals, contracts: vContracts, content: vContent, tasks: vTasks, calendar: vCalendar, team: vTeam })[route]();
+  const html = a ? await vAthlete(a) : h === 'headshots' ? vHeadshots() : ({ today: vToday, desk: vDesk, portal: vPortal, athletes: vAthletes, recruiting: vRecruiting, prospects: vProspects, deals: vDeals, contracts: vContracts, content: vContent, tasks: vTasks, calendar: vCalendar, team: vTeam })[route]();
   if (seq === renderSeq) { $('view').innerHTML = html; loadThumbs(); loadAvatars(); if (h === 'headshots' && HSGO) { const g = byId(HSGO); HSGO = null; if (g) findHeadshot(g).then(() => paintHS(g)); } }
 }
 const current = () => { const h = location.hash.slice(1); return h.startsWith('a-') ? byId(h.slice(2)) : null; };
@@ -1803,17 +1905,10 @@ function assignForm(pid) {
 Object.assign(ACTIONS, {
   'audible': () => openAudible(''),
   'audible-a': () => { const a = current(); openAudible(); if (a) ask('Tell me about ' + fullName(a)); },
-  'log-contact': () => {
-    const a = current(); if (!a) return;
-    openForm('Log contact with ' + a.first, [
-      { id: 'method', label: 'How', type: 'select', value: 'call', options: [['call', 'Call'], ['text', 'Text'], ['email', 'Email'], ['in_person', 'In person'], ['video', 'Video call'], ['dm', 'Social DM']] },
-      { id: 'with', label: 'With', value: a.first, list: [a.first, ...a.contacts.map(c => c.n)] },
-      { id: 'body', label: 'What did you talk about?', type: 'textarea', req: true }
-    ], async v => {
-      throwIf(await sb.from('updates').insert({ athlete_id: a.id, author_id: me.id, source: 'manual', category: 'contact', contact_method: v.method, body: (v.with && v.with !== a.first ? 'With ' + v.with + ': ' : '') + v.body }));
-      await refresh('Contact logged');
-    });
-  },
+  'log-contact': () => { const a = current(); if (a) contactForm([a]); },
+  'bulk-task': () => { const l = A.filter(a => SEL.has(a.id)); if (l.length) bulkTask(l); },
+  'bulk-contact': () => { const l = A.filter(a => SEL.has(a.id)); if (l.length) contactForm(l); },
+  'bulk-clear': () => { SEL.clear(); render(); },
   'add-fit': () => {
     const a = current(); if (!a) return;
     openForm('ProgramFit scores for ' + a.first, [
@@ -1915,6 +2010,10 @@ function bindView(view) {
   view.addEventListener('click', async e => {
     const g = s => e.target.closest(s);
     let el;
+    if ((el = g('[data-logc]'))) { const a = byId(el.dataset.logc); if (a) contactForm([a]); return; }
+    if (g('td.sel, th.sel')) return;
+    if ((el = g('[data-rview]'))) { rosterView = el.dataset.rview; localStorage.setItem('arm-roster-view', rosterView); SEL.clear(); render(); return; }
+    if ((el = g('[data-view]'))) { rosterView = el.dataset.view; localStorage.setItem('arm-roster-view', rosterView); }
     if ((el = g('.board a[data-portal-athlete]'))) { ptab = 'fit'; return; }
     if ((el = g('[data-etask]'))) { const t = TASKS.find(x => x.id === el.dataset.etask); if (t) taskForm(t.a, t); return; }
     if ((el = g('[data-eupd]'))) { const u = UPDATES.find(x => x.id === el.dataset.eupd); if (u) updateForm(u); return; }
@@ -2011,6 +2110,10 @@ function bindView(view) {
   view.addEventListener('submit', e => { if (e.target.id === 'audbar') { e.preventDefault(); const v = $('audq').value.trim(); openAudible(); if (v) ask(v); } });
   view.addEventListener('change', e => {
     const t = e.target;
+    if (t.dataset.sel) { t.checked ? SEL.add(t.dataset.sel) : SEL.delete(t.dataset.sel); render(); return; }
+    if (t.hasAttribute('data-selall')) { const shown = A.filter(a => (hlevel === 'all' || a.lvl === hlevel) && inView(a, rosterView)); shown.forEach(a => t.checked ? SEL.add(a.id) : SEL.delete(a.id)); render(); return; }
+    if (t.hasAttribute('data-bulkstatus')) { if (t.value) bulkStatus(t.value).catch(err => fail(err)); return; }
+    if (t.dataset.ck) { const aid = t.dataset.ca, k = t.dataset.ck; t.disabled = true; run(t.checked ? sb.from('athlete_checklist').insert({ athlete_id: aid, item: k }) : sb.from('athlete_checklist').delete().eq('athlete_id', aid).eq('item', k), t.checked ? 'Ticked' : 'Unticked'); return; }
     if (t.dataset.bmadd) { if (t.value) run(sb.from('book_members').insert({ book_id: t.dataset.bmadd, user_id: t.value }), pname(t.value) + ' added to ' + bookName(t.dataset.bmadd)); return; }
     if (t.dataset.athletebookadd) { if (t.value) run(sb.from('athlete_book_memberships').upsert({ athlete_id: t.dataset.athletebookadd, book_id: t.value, removed_at: null }, { onConflict: 'athlete_id,book_id' }), fullName(byId(t.dataset.athletebookadd)) + ' added to ' + bookName(t.value)); return; }
     if (t.dataset.shareadd) { if (t.value) run(sb.from('athlete_shares').insert({ athlete_id: t.dataset.shareadd, user_id: t.value }), 'Shared with ' + pname(t.value)); return; }
@@ -2116,6 +2219,8 @@ async function saveOffer(a, o) {
   else if (['interest', 'contact'].includes(rec.s)) throwIf(await sb.from('recruiting').update({ stage: 'offer', offer_date: iso(today()) }).eq('id', rec.id));
 }
 
+// "talked to DJ", "texted LJ", "met with Tre's mom": a logged contact, which keeps last contact current
+const contactHow = s => /\b(facetime|facetimed|zoom|video call)\b/i.test(s) ? 'video' : /\b(texted|text(ed)? with|sent (him )?a text)\b/i.test(s) ? 'text' : /\b(emailed|email(ed)? with)\b/i.test(s) ? 'email' : /\b(dm'?d|dmed|messaged)\b/i.test(s) ? 'dm' : /\b(met with|met up|meeting with|lunch with|dinner with|in person|visited with)\b/i.test(s) ? 'in_person' : /\b(called|call with|phone call|on the phone|talked|spoke|caught up)\b/i.test(s) ? 'call' : null;
 function readNote() {
   const s = $('logtext').value.trim().replace(/\b(Mr|Ms|Mrs|Dr)\./g, '$1'); if (!s) return;
   const low = s.toLowerCase();
@@ -2128,7 +2233,7 @@ function readNote() {
   let who = null;
   if (taskS) { const lead = taskS.match(new RegExp('^(' + team + ')\\b', 'i')) || taskS.match(new RegExp('\\b(' + team + ')\\b', 'i')); if (lead) who = names.find(n => n[0] === lead[1].toLowerCase())?.[1] || null; }
   const updS = sentences.filter(x => x !== taskS).join(' ') || (taskS ? '' : s);
-  const cat = /\bportal|entered|enter\b/.test(low) ? 'portal' : /\bvisit|offer|commit/.test(low) ? 'recruiting' : /\bdeal|nil|brand|contract|sponsor|signed with/.test(low) ? 'deal' : /\b(talked|called|spoke|texted|met)\b/.test(low) ? 'contact' : 'general';
+  const cat = /\bportal|entered|enter\b/.test(low) ? 'portal' : /\bvisit|offer|commit/.test(low) ? 'recruiting' : /\bdeal|nil|brand|contract|sponsor|signed with/.test(low) ? 'deal' : contactHow(low) ? 'contact' : 'general';
   const due = taskS ? whenFrom(taskS) : null;
   const visitDay = /visit/i.test(updS) ? whenFrom(updS) : null;
   const visitSchool = visitDay ? ((updS.match(/\b(?:at|to)\s+([A-Z][\w&]*(?:\s+[A-Z][\w&]*)*)/) || [])[1] || '').replace(/\s*\b(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\b.*$/, '').trim() || null : null;
@@ -2158,7 +2263,7 @@ $('filelog').onclick = async () => {
       throwIf(await sb.from('inbox').insert({ raw_text: d.raw, submitted_by: me.id, status: 'needs_review' }));
       $('logdlg').close(); await refresh('Saved for review. Add the athlete\'s name to file it.'); return;
     }
-    if (d.upd) throwIf(await sb.from('updates').insert({ athlete_id: d.a.id, author_id: me.id, source: 'quick_update', category: d.cat, body: d.upd }));
+    if (d.upd) throwIf(await sb.from('updates').insert({ athlete_id: d.a.id, author_id: me.id, source: 'quick_update', category: d.cat, contact_method: contactHow(d.upd), body: d.upd }));
     if (d.task && d.task.who) throwIf(await sb.from('tasks').insert({ title: d.task.t, athlete_id: d.a.id, ...forCols([d.task.who]), created_by: me.id, due_date: iso(D(d.task.due)), source: 'quick_update' }));
     for (const o of d.offers || []) await saveOffer(d.a, o);
     if (d.visit) throwIf(await sb.from('key_dates').insert({ title: fullName(d.a) + ' visit' + (d.visit.school ? ' · ' + d.visit.school : ''), kind: 'visit', starts_on: iso(D(d.visit.d)), athlete_id: d.a.id }));
