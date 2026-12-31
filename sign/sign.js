@@ -1,4 +1,4 @@
-import { DOCUSEAL_LINK } from './config.js?v=2';
+import { DOCUSEAL_LINK } from './config.js?v=3';
 const $ = id => document.getElementById(id);
 const ok = /^https:\/\/(www\.)?docuseal\.(com|co|eu)\/d\/[A-Za-z0-9_-]+$/.test(DOCUSEAL_LINK);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
