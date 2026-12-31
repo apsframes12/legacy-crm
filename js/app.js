@@ -1512,6 +1512,7 @@ function athleteForm(a) {
     { id: 'school', label: 'Current school', value: a?.school, list: SCHOOLS.map(s => s.name) },
     { id: 'elig', label: 'Years of eligibility left (college)', type: 'number', value: r.eligibility_left },
     { id: 'grad', label: 'Class year (high school)', type: 'number', value: r.grad_year },
+    { id: 'nicks', label: 'Nicknames (what people call him, comma between)', wide: true, value: (r.nicknames || []).join(', ') },
     { id: 'num', label: 'Jersey number', value: r.jersey_number }, { id: 'home', label: 'Hometown', value: r.hometown },
     { id: 'height', label: 'Height in inches', type: 'number', value: r.height_inches }, { id: 'weight', label: 'Weight', type: 'number', value: r.weight_lbs },
     { id: 'rstat', label: 'Status (same as on the roster)', type: 'select', value: r.roster_status || '', options: [['', 'Not set'], ...RSTAT.college.map(o => [o[0], o[1] + ' (college)']), ...RSTAT.hs.map(o => [o[0], o[1] + ' (high school)'])] },
@@ -1527,7 +1528,7 @@ function athleteForm(a) {
     if (v.rstat && !okStat) throw new Error('That status doesn\'t fit a ' + (v.level === 'high_school' ? 'high school' : v.level) + ' player. Pick one marked ' + (v.level === 'high_school' ? '(high school)' : v.level === 'college' ? '(college)' : 'Not set') + '.');
     const row = { first_name: v.first, last_name: v.last, level: v.level, position: v.pos || null, current_school_id: await schoolId(v.school, kind),
       eligibility_left: intOrNull(v.elig), grad_year: intOrNull(v.grad), jersey_number: v.num || null, hometown: v.home || null,
-      height_inches: intOrNull(v.height), weight_lbs: intOrNull(v.weight), contact_every_days: intOrNull(v.every) || 14, is_minor: v.minor, roster_status: v.rstat || null };
+      height_inches: intOrNull(v.height), weight_lbs: intOrNull(v.weight), contact_every_days: intOrNull(v.every) || 14, is_minor: v.minor, roster_status: v.rstat || null, nicknames: v.nicks ? [...new Set(v.nicks.split(',').map(x => x.trim()).filter(Boolean))] : [] };
     if (canMoney()) {
       row.projection_college_annual_earnings = moneyOrNull(v.projectionCollegeAnnualEarnings);
       row.college_annual_earnings = moneyOrNull(v.collegeAnnualEarnings);
@@ -2064,10 +2065,24 @@ function teamNames() {
   return out.sort((a, b) => b[0].length - a[0].length);
 }
 const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// Player matching for typed updates: full name or nickname + last name wins, then a nickname or first name,
+// then a last name. Ties come back as several players so the person picks; nothing is guessed.
+const normName = s => String(s || '').toLowerCase().replace(/\./g, '').replace(/[^a-z0-9' -]+/g, ' ').replace(/\s+/g, ' ').trim();
+const nicksOf = a => [a.raw?.preferred_name, ...(a.raw?.nicknames || [])].map(normName).filter(Boolean);
+function matchAthletes(text) {
+  const t = ' ' + normName(text) + ' ', has = w => !!w && t.includes(' ' + w + ' ');
+  let best = 0, hits = [];
+  A.forEach(a => {
+    const first = normName(a.first), last = normName(a.last), nk = nicksOf(a);
+    const sc = has(first + ' ' + last) || nk.some(n => has(n + ' ' + last)) ? 100 : nk.some(has) || has(first) ? 60 : has(last) ? 30 : 0;
+    if (sc > best) { best = sc; hits = [a]; } else if (sc && sc === best) hits.push(a);
+  });
+  return hits;
+}
 function readNote() {
   const s = $('logtext').value.trim().replace(/\b(Mr|Ms|Mrs|Dr)\./g, '$1'); if (!s) return;
   const low = s.toLowerCase();
-  const a = A.find(x => new RegExp('\\b(' + reEsc(x.first) + '|' + reEsc(x.last) + ')\\b', 'i').test(s));
+  const hits = matchAthletes(s), a = hits.length === 1 ? hits[0] : null, pick = hits.length > 1 ? hits : null;
   const names = teamNames();
   const team = names.map(n => reEsc(n[0])).join('|') || 'zzzz';
   const sentences = s.split(new RegExp('(?<=[.!?])\\s+|[,;]\\s+(?=(?:' + team + ')\\b)', 'i')).map(x => x.trim()).filter(Boolean);
@@ -2082,15 +2097,17 @@ function readNote() {
   const visitSchool = visitDay ? ((updS.match(/\b(?:at|to)\s+([A-Z][\w&]*(?:\s+[A-Z][\w&]*)*)/) || [])[1] || '').replace(/\s*\b(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\b.*$/, '').trim() || null : null;
   let title = taskS ? taskS.replace(new RegExp('^(' + team + ')[,:]?\\s*(needs to|should|can you|please|to)?\\s*', 'i'), '').replace(/\s*\b(by|before|on)?\s*(today|tomorrow|(mon|tues|wednes|thurs|fri|satur|sun)day)\.?$/i, '').replace(/[.!]$/, '') : '';
   if (title) title = title[0].toUpperCase() + title.slice(1);
-  draft = { raw: $('logtext').value.trim(), a, upd: updS, cat, task: taskS ? { t: title, who, due: due ? due.n : 3, guessed: !due } : null, visit: visitDay && a ? { d: visitDay.n, school: visitSchool } : null };
+  draft = { raw: $('logtext').value.trim(), a, upd: updS, cat, task: taskS ? { t: title, who, due: due ? due.n : 3, guessed: !due } : null, visit: visitDay && a ? { d: visitDay.n, school: visitSchool } : null, visitAny: visitDay ? { d: visitDay.n, school: visitSchool } : null, pick };
   $('parsed').innerHTML = `
-    <div class="pi"><span>Athlete</span><div>${a ? esc(fullName(a)) : '<span style="color:var(--red)">No athlete found. It will be saved for review.</span>'}</div></div>
+    <div class="pi"><span>Athlete</span><div>${a ? esc(fullName(a)) + (nicksOf(a).length ? ' <small class="sample">(' + esc([a.raw?.preferred_name, ...(a.raw?.nicknames || [])].filter((x, i, l) => x && l.indexOf(x) === i).join(', ')) + ')</small>' : '') : pick ? `<span style="color:var(--amber)">More than one player fits. Which one?</span><br><select id="pickath" class="sm"><option value="">Pick the player</option>${pick.map(x => `<option value="${x.id}">${esc(fullName(x))}${nicksOf(x).length ? ' (' + esc([x.raw?.preferred_name, ...(x.raw?.nicknames || [])].filter((y, i, l) => y && l.indexOf(y) === i).join(', ')) + ')' : ''}${x.school ? ' · ' + esc(x.school) : ''}</option>`).join('')}</select>` : '<span style="color:var(--red)">No athlete found. It will be saved for review.</span>'}</div></div>
     ${updS ? `<div class="pi"><span>Update</span><div>${esc(updS)} <small class="sample">· ${cap(cat)}</small></div></div>` : ''}
     ${draft.task ? `<div class="pi"><span>New task</span><div>${esc(draft.task.t)}<br><small class="sample">${draft.task.who ? 'For ' + esc(pname(draft.task.who)) : '<span style="color:var(--red)">No one named, so you\'ll pick who it\'s for next</span>'} · due ${rel(draft.task.due)}${draft.task.guessed ? ' (no date given, so 3 days out)' : ''}</small></div></div>` : ''}
     ${draft.visit ? `<div class="pi"><span>Key date</span><div>${esc(a.first)}'s visit${draft.visit.school ? ' to ' + esc(draft.visit.school) : ''} on ${rel(draft.visit.d)} goes on Key dates</div></div>` : ''}`;
   $('parsed').style.display = 'block';
-  $('filelog').disabled = false;
-  $('filelog').textContent = a ? 'File it' : 'Save for review';
+  $('filelog').disabled = !!pick;
+  $('filelog').textContent = a || pick ? 'File it' : 'Save for review';
+  const pk = $('pickath');
+  if (pk) pk.onchange = () => { draft.a = byId(pk.value) || null; draft.visit = draft.a ? draft.visitAny : null; $('filelog').disabled = !draft.a; };
 }
 $('readlog').onclick = readNote;
 $('logtext').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) readNote(); });
