@@ -87,7 +87,7 @@ async function load() {
     q(sb.from('updates').select('*').order('created_at', { ascending: false }).limit(500)),
     q(sb.from('tasks').select('*')),
     q(sb.from('key_dates').select('*')),
-    q(sb.from('alerts').select('*').is('dismissed_at', null).order('created_at', { ascending: false }).limit(100)),
+    q(sb.from('alerts').select('*').is('dismissed_at', null).order('created_at', { ascending: false }).limit(400)),
     q(sb.from('program_fit').select('*')),
     q(sb.from('school_intel').select('*')),
     q(sb.from('social_accounts').select('*')),
@@ -193,7 +193,8 @@ async function load() {
   });
   prospects.filter(p => p.next_step_on && !['signed', 'passed'].includes(p.stage)).forEach(p =>
     KEYDATES.push({ t: (p.next_step || 'Follow up') + ' · ' + p.first_name + ' ' + p.last_name + ' (prospect)', k: 'prospect', kind: 'prospect', d: offset(p.next_step_on) }));
-  ALERTS = alerts;
+  // the hourly job makes a fresh no-contact or key-date alert each week; show only the newest one per player and kind
+  { const seen = new Set(); ALERTS = (alerts || []).filter(x => { if (!['no_contact', 'key_date'].includes(x.kind)) return true; const k = x.kind + ':' + (x.athlete_id || x.dedupe_key?.split(':')[1] || x.id); if (seen.has(k)) return false; seen.add(k); return true; }); }
   INTEL = intel; PROSPECTS = prospects; CONTRACTS = contracts; QUEUE = queue; MEDIA = media; PARTNERS = partners;
 }
 async function loadPartner(q) {
