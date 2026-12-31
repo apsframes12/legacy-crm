@@ -100,7 +100,7 @@ async function load() {
   ]);
   let schoolRows = schools;
   const syncDay = 'arm-cfbd-sync-' + new Date().toISOString().slice(0, 10);
-  if (isAdmin() && schoolRows.some(s => s.kind === 'college' && !s.logo_url) && !localStorage.getItem(syncDay)) {
+  if (isAdmin() && schoolRows.some(s => s.kind === 'college' && !s.logo_url) && !localStorage.getItem(syncDay) && !/[?&]demo/.test(location.search)) {
     localStorage.setItem(syncDay, '1');
     try {
       const sync = await sb.functions.invoke('cfbd-schools-sync', { body: {} });
