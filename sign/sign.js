@@ -13,6 +13,7 @@ $('sdclose').onclick = () => dlg.close();
 $('signnow').onclick = () => {
   if (!ok) { $('signnote').textContent = 'Signing is being set up. Your agent at Legacy will let you know when it opens.'; return; }
   $('sdbody').innerHTML = `<docuseal-form id="dsform" data-src="${esc(DOCUSEAL_LINK)}" data-with-title="false" data-go-to-last="true"></docuseal-form>`;
+  $('sdtab').href = DOCUSEAL_LINK; $('sdtab').hidden = false;
   dlg.showModal();
   $('dsform').addEventListener('completed', () => {
     setTimeout(() => { dlg.close(); document.querySelector('main').innerHTML = '<div class="done"><h2>Signed. <em>Thank you.</em></h2><p>Legacy Sports Advisors will countersign and send you the final copy.</p></div>'; }, 1500);
