@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sign with Legacy Sports Advisors</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter+Tight:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../css/athlete.css?v=4">
+<link rel="stylesheet" href="sign.css?v=2">
+<link rel="icon" href="../icons/tab.ico?v=1" sizes="any">
+<meta name="theme-color" content="#0b0b0c">
+</head>
+<body>
+<header class="top"><a class="logo" href="./" aria-label="Legacy Sports Advisors"><img src="../icons/lsa-logo.png" alt="Legacy Sports Advisors" width="132" height="30"></a></header>
+<main class="wrap signwrap">
+  <div class="head"><h1>Your <em>agreement.</em></h1><p>Read the Legacy Sports Advisors NIL Management Agreement, then tap Sign now.</p></div>
+  <section class="doc" aria-label="Agreement">
+    <div class="dochead"><b>NIL Management Agreement</b></div>
+    <div id="doc" class="docbody"><div class="empty">Opening the agreement…</div></div>
+  </section>
+  <div class="signcta">
+    <button class="btn signnow" id="signnow" type="button">Sign now</button>
+    <p class="mono" id="signnote">Add your details and signature. It takes about two minutes.</p>
+  </div>
+</main>
+<dialog id="signdlg" aria-label="Sign the agreement">
+  <div class="sdhead"><b>Sign the agreement</b><button class="x" type="button" id="sdclose" aria-label="Close">×</button></div>
+  <div id="sdbody"></div>
+</dialog>
+<script src="https://cdn.jsdelivr.net/npm/@docuseal/js@1/dist/form.js"></script>
+<script type="module" src="sign.js?v=2"></script>
+</body>
+</html>
