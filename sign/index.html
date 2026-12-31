@@ -9,23 +9,45 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter+Tight:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../css/athlete.css?v=4">
-<link rel="stylesheet" href="sign.css?v=4">
+<link rel="stylesheet" href="sign.css?v=5">
 <link rel="icon" href="../icons/tab.ico?v=1" sizes="any">
 <meta name="theme-color" content="#0b0b0c">
 </head>
 <body>
 <header class="top"><a class="logo" href="./" aria-label="Legacy Sports Advisors"><img src="../icons/lsa-logo.png" alt="Legacy Sports Advisors" width="132" height="30"></a></header>
-<main class="wrap signwrap">
+<main class="wrap signwrap" id="main">
   <div class="head"><h1>Your <em>agreement.</em></h1><p>Read the Legacy Sports Advisors NIL Management Agreement, then tap Sign now.</p></div>
   <section class="doc" aria-label="Agreement">
     <div class="dochead"><b>NIL Management Agreement</b></div>
-    <div id="doc" class="docbody"><div class="empty">Opening the agreement…</div></div>
+    <div id="pages" class="pages"><div class="empty">Opening the agreement…</div></div>
   </section>
-  <div class="signcta">
+  <div class="signcta" id="cta">
     <button class="btn signnow" id="signnow" type="button">Sign now</button>
-    <p class="mono" id="signnote">Add your details and signature. It takes about two minutes.</p>
+    <p class="mono">Add your details once. Every blank fills in for you, then you sign.</p>
   </div>
+  <form id="signform" class="signform" hidden novalidate>
+    <h2>Sign the <em>agreement.</em></h2>
+    <div class="grid">
+      <label>Full name<input id="name" autocomplete="name" required></label>
+      <label>Email<input id="email" type="email" autocomplete="email" required></label>
+      <label>Phone<input id="phone" type="tel" autocomplete="tel"></label>
+      <label>School<input id="school" autocomplete="organization"></label>
+      <label class="wide">Home address<input id="address" autocomplete="street-address" placeholder="Street, city, state, ZIP" required></label>
+    </div>
+    <label class="chk"><input type="checkbox" id="minor"> I'm under 18</label>
+    <div id="fills" class="fills" aria-live="polite"></div>
+    <div class="pad"><div class="padhead"><b>Your signature</b><button type="button" class="link" data-clear="sig">Clear</button></div><canvas id="sig" aria-label="Draw your signature"></canvas></div>
+    <div id="gbox" hidden>
+      <div class="grid"><label>Parent or guardian's full name<input id="gname"></label><label>Relationship<input id="grel" placeholder="Mother, father, guardian"></label></div>
+      <div class="pad"><div class="padhead"><b>Parent or guardian's signature</b><button type="button" class="link" data-clear="gsig">Clear</button></div><canvas id="gsig" aria-label="Parent or guardian draws their signature"></canvas></div>
+    </div>
+    <label class="chk"><input type="checkbox" id="consent"> I agree to sign this agreement electronically, and my drawn signature counts as my signature.</label>
+    <p class="err" id="err" role="alert"></p>
+    <button class="btn signnow" id="submit" type="submit">Sign the agreement</button>
+    <p class="mono alt">Prefer another way? <a id="ds" href="#" target="_blank" rel="noopener">Sign with DocuSeal instead</a></p>
+  </form>
 </main>
-<script type="module" src="sign.js?v=6"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script type="module" src="sign.js?v=7"></script>
 </body>
 </html>

@@ -1,0 +1,12 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex, nofollow"><title>Load agreement</title></head>
+<body style="font-family:system-ui;background:#0b0b0c;color:#eee;padding:30px">
+<p>One-time setup: pick the LSA agreement PDF. Only that exact file is accepted.</p>
+<input type="file" id="f" accept="application/pdf"><p id="out"></p>
+<script type="module">
+import { SUPABASE_URL, ANON_JWT } from './config.js?v=4';
+document.getElementById('f').onchange = async e => {
+  const buf = new Uint8Array(await e.target.files[0].arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  const r = await fetch(SUPABASE_URL + '/functions/v1/agreement', { method: 'POST', headers: { Authorization: 'Bearer ' + ANON_JWT, apikey: ANON_JWT, 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'setup_template', pdf: btoa(s) }) });
+  document.getElementById('out').textContent = r.status + ' ' + await r.text();
+};
+</script></body></html>
