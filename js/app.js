@@ -640,9 +640,9 @@ const CHECK_ITEMS = [
   ['agency_contract', 'Agency agreement signed'],
   ['nil_disclosure', 'NIL deals reported to the school'],
   ['highlight_tape', 'Highlight tape ready'],
-  ['headshot', 'Headshot', a => !!a.photo],
+  ['headshot', 'Headshot', a => !!a.photo || (a.shots || []).length > 0],
   ['bio', 'Bio written', a => !!a.raw?.bio],
-  ['socials', 'Social handles added', a => !!(a.raw?.instagram || a.raw?.x_handle)],
+  ['socials', 'Social handles added', a => !!(a.score || a.raw?.instagram || a.raw?.x_handle)],
   ['family', 'Parent or family contact', a => a.contacts.length > 0]
 ];
 const checkAuto = (a, k) => { const it = CHECK_ITEMS.find(x => x[0] === k); return !!(it && it[2] && it[2](a)); };
