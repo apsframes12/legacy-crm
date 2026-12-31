@@ -5,15 +5,13 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 
 // The agreement, shown read-only through DocuSeal so no copy sits on this site
 $('doc').innerHTML = ok
-  ? '<div class="intro"><p><b>What you\'re signing:</b> the Legacy Sports Advisors NIL Management Agreement.</p><p>Tap <b>Sign now</b>, enter your email, and the full agreement opens for you to read before you sign. The date fills in by itself.</p></div>'
+  ? '<div class="intro"><p><b>What you\'re signing:</b> the Legacy Sports Advisors NIL Management Agreement.</p><p>Tap <b>Sign now</b> and the agreement opens in DocuSeal, our signing service. Enter your email, read the full agreement, then sign. The date fills in by itself.</p></div>'
   : '<div class="empty">The agreement opens here once signing is set up.</div>';
 
-// Sign now: DocuSeal's signing form opens on this page
-const dlg = $('signdlg');
-$('sdclose').onclick = () => dlg.close();
+// Sign now: DocuSeal's free plan won't load inside another site, so the signing form opens in a new tab
 $('signnow').onclick = () => {
   if (!ok) { $('signnote').textContent = 'Signing is being set up. Your agent at Legacy will let you know when it opens.'; return; }
-  $('sdbody').innerHTML = `<iframe id="dsform" src="${esc(DOCUSEAL_LINK)}" title="Sign the NIL Management Agreement" allow="clipboard-write"></iframe>`;
-  $('sdtab').href = DOCUSEAL_LINK; $('sdtab').hidden = false;
-  dlg.showModal();
+  const w = window.open(DOCUSEAL_LINK, '_blank', 'noopener');
+  if (!w) location.href = DOCUSEAL_LINK;
+  $('signnote').textContent = 'The agreement opened in a new tab. Come back here any time to open it again.';
 };
